@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Tasks",
+    "description": "Workspace-scoped todo tasks that start a DSH conversation in the task workspace, with screenshots, model and permission selection.",
+    "detail": "docs/DETAIL.md"
+  }
+}

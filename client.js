@@ -1,0 +1,1920 @@
+/**
+ * dsh-tasks client half — the Tasks panel and its sidebar entry.
+ *
+ * The panel is a full-window workspace-scoped task list: smart lists on the
+ * left, the task list with inline actions in the middle, and a create/edit
+ * drawer on the right. All persistence and session control live on the host
+ * (index.js) behind the `dsh-tasks/tasks` RPC endpoint.
+ */
+
+window.__ModuleLoader__.load({
+  id: 'dsh-tasks',
+  factory: (require) => {
+    const React = require('react');
+    const h = React.createElement;
+
+    const PANEL_ID = 'dsh-tasks';
+    const NS = 'dsh-tasks-ui';
+    const ENDPOINT = 'dsh-tasks/tasks';
+    const STYLE_ID = 'dsh-tasks-style';
+    const MAX_IMAGES = 4;
+    const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+    const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+    const PRIORITY_ORDER = ['low', 'normal', 'high', 'urgent'];
+    const STATUS_ORDER = ['todo', 'doing', 'blocked', 'awaiting', 'done'];
+    const VIEW_TABS = ['all', 'todo', 'doing', 'blocked', 'awaiting', 'done'];
+    const EXEC_MODES = ['manual', 'schedule', 'dependency'];
+    const ERROR_HANDLING = ['manual', 'auto'];
+    const SMART_VIEWS = ['today', 'week', 'overdue', 'nodue'];
+    const VIEW_MODES = ['list', 'board'];
+    const VIEW_STORAGE_KEY = 'dsh-tasks:view-mode';
+
+    /* ---------------------------------------------------------------- copy */
+
+    const DICT_ZH = {
+      'panel': '待办任务',
+      'navLabel': '待办任务（工作区）',
+      'newTask': '新建任务',
+      'editTask': '编辑任务',
+      'edit': '编辑',
+      'close': '关闭',
+      'refresh': '刷新',
+      'save': '保存',
+      'saving': '保存中…',
+      'delete': '删除',
+      'deleting': '删除中…',
+      'deleteConfirm': '确认删除该任务？',
+      'cancel': '取消',
+      'searchPlaceholder': '搜索任务…',
+      'smartLists': '智能列表',
+      'view.all': '全部任务',
+      'view.todo': '待办',
+      'view.doing': '进行中',
+      'view.blocked': '阻塞',
+      'view.awaiting': '待确认',
+      'view.done': '已完成',
+      'view.today': '今天到期',
+      'view.week': '未来 7 天',
+      'view.overdue': '已逾期',
+      'view.nodue': '无截止日期',
+      'status.todo': '待办',
+      'status.doing': '进行中',
+      'status.blocked': '阻塞',
+      'status.awaiting': '待确认',
+      'status.done': '已完成',
+      'priority.low': '低',
+      'priority.normal': '普通',
+      'priority.high': '高',
+      'priority.urgent': '紧急',
+      'field.title': '标题',
+      'field.description': '说明',
+      'field.workspace': '工作区',
+      'field.model': '模型',
+      'field.reasoning': '推理强度',
+      'field.permission': '授权',
+      'field.due': '截止日期',
+      'field.priority': '优先级',
+      'field.execution': '执行方式',
+      'field.scheduledAt': '定时时间',
+      'field.dependencyTask': '依赖任务',
+      'field.dependencyStatus': '触发状态',
+      'field.errorHandling': '错误处理',
+      'field.errorDelay': '自动回复延迟（秒）',
+      'execution.manual': '手动执行',
+      'execution.schedule': '定时执行（仅一次）',
+      'execution.dependency': '依赖触发',
+      'errorHandling.manual': '手动继续',
+      'errorHandling.auto': '定时自动回复继续',
+      'blockReason.error': '执行出错',
+      'blockReason.approval': '等待授权',
+      'blockReason.question': '等待回答',
+      'titlePlaceholder': '任务标题',
+      'descriptionPlaceholder': '描述任务要做什么…',
+      'descriptionHint': '支持 Ctrl+V 粘贴截图（最多 4 张，单张不超过 5MB）',
+      'workspacePlaceholder': '选择工作区…',
+      'workspaceHint': '开始执行时会在这个工作区新建对话',
+      'workspaceMissingOption': '（工作区已不存在）',
+      'noWorkspaces': '还没有工作区，请先在 DSH 中创建工作区。',
+      'modelDefault': '默认模型',
+      'modelUnavailable': '当前模型不可用：{name}',
+      'reasoningDefault': '默认',
+      'reasoningDefaultWith': '默认（{name}）',
+      'permissionDefault': '默认',
+      'permissionDefaultWith': '默认（{name}）',
+      'unavailableValue': '不可用：{value}',
+      'imagesCount': '截图 {count}/{max}',
+      'addImage': '添加图片',
+      'removeImage': '移除图片',
+      'start': '开始执行',
+      'starting': '启动中…',
+      'stop': '停止',
+      'stopping': '停止中…',
+      'confirm': '确认完成',
+      'confirming': '确认中…',
+      'openSession': '查看会话',
+      'resume': '继续',
+      'resuming': '继续中…',
+      'loading': '加载中…',
+      'emptyAll': '还没有任务，点击「新建任务」创建第一个任务。',
+      'emptyFiltered': '没有符合条件的任务。',
+      'dueChip': '截止 {date}',
+      'imageChip': '截图 ×{count}',
+      'toast.created': '任务已创建',
+      'toast.updated': '任务已保存',
+      'toast.deleted': '任务已删除',
+      'toast.started': '任务已开始执行',
+      'toast.stopped': '任务已停止',
+      'toast.confirmed': '任务已完成',
+      'toast.resumed': '任务已继续执行',
+      'error.titleRequired': '请填写任务标题',
+      'error.workspaceRequired': '请选择一个工作区',
+      'error.saveFailed': '保存失败：{message}',
+      'error.startFailed': '开始执行失败：{message}',
+      'error.stopFailed': '停止失败：{message}',
+      'error.confirmFailed': '确认失败：{message}',
+      'error.resumeFailed': '继续失败：{message}',
+      'error.deleteFailed': '删除失败：{message}',
+      'error.loadFailed': '任务加载失败：{message}',
+      'error.loadTaskFailed': '任务详情加载失败：{message}',
+      'error.contextFailed': '工作区 / 模型 / 授权信息加载失败：{message}',
+      'error.openSessionUnavailable': '无法打开会话：会话界面不可用',
+      'error.tooManyImages': '最多添加 {max} 张图片',
+      'error.imageType': '只支持 PNG、JPEG、WebP、GIF 图片',
+      'error.imageTooLarge': '图片过大（单张不超过 5MB）',
+      'error.imageRead': '图片读取失败',
+      'error.scheduleRequired': '请选择定时执行时间',
+      'error.dependencyRequired': '请选择依赖的任务',
+      'error.dependencyStatusRequired': '请选择触发状态',
+      'execHint.schedule': '到达设定时间后自动开始一次；一旦触发不会重复。',
+      'execHint.dependency': '当依赖任务进入所选状态后自动开始一次；一旦触发不会重复。',
+      'execHint.errorAuto': '任务出错进入阻塞后，等待指定秒数自动回复「继续」恢复执行；等待授权/回答时不会自动回复。',
+      'dependencyPlaceholder': '选择依赖的任务…',
+      'dependencyMissingOption': '（任务已不存在）',
+      'dependencyChip': '依赖 {task} → {status}',
+      'scheduleChip': '定时 {time}',
+      'blockedChip': '{reason}',
+      'blockedDetail': '{detail}',
+      'view.list': '列表视图',
+      'view.board': '看板视图',
+      'settings': '设置',
+      'settings.title': '默认设置',
+      'settings.hint': '新建任务时会自动使用以下默认值。',
+      'settings.model': '默认模型',
+      'settings.modelNone': '不指定（跟随 DSH 当前默认）',
+      'settings.reasoning': '默认思考强度',
+      'settings.reasoningNone': '不指定（跟随模型默认）',
+      'settings.errorHandling': '默认错误处理方式',
+      'settings.errorDelay': '默认自动回复延迟（秒）',
+      'settings.view': '默认视图',
+      'settings.view.list': '列表',
+      'settings.view.board': '看板',
+      'settings.saved': '设置已保存',
+      'settings.saveFailed': '设置保存失败：{message}',
+      'settings.loadFailed': '设置加载失败：{message}',
+      'board.empty': '暂无任务',
+    };
+
+    const DICT_EN = {
+      'panel': 'Tasks',
+      'navLabel': 'Tasks (Workspace)',
+      'newTask': 'New task',
+      'editTask': 'Edit task',
+      'edit': 'Edit',
+      'close': 'Close',
+      'refresh': 'Refresh',
+      'save': 'Save',
+      'saving': 'Saving…',
+      'delete': 'Delete',
+      'deleting': 'Deleting…',
+      'deleteConfirm': 'Delete this task?',
+      'cancel': 'Cancel',
+      'searchPlaceholder': 'Search tasks…',
+      'smartLists': 'Smart lists',
+      'view.all': 'All tasks',
+      'view.todo': 'To do',
+      'view.doing': 'In progress',
+      'view.blocked': 'Blocked',
+      'view.awaiting': 'Awaiting confirmation',
+      'view.done': 'Done',
+      'view.today': 'Due today',
+      'view.week': 'Due in 7 days',
+      'view.overdue': 'Overdue',
+      'view.nodue': 'No due date',
+      'status.todo': 'To do',
+      'status.doing': 'In progress',
+      'status.blocked': 'Blocked',
+      'status.awaiting': 'Awaiting confirmation',
+      'status.done': 'Done',
+      'priority.low': 'Low',
+      'priority.normal': 'Normal',
+      'priority.high': 'High',
+      'priority.urgent': 'Urgent',
+      'field.title': 'Title',
+      'field.description': 'Description',
+      'field.workspace': 'Workspace',
+      'field.model': 'Model',
+      'field.reasoning': 'Reasoning effort',
+      'field.permission': 'Permissions',
+      'field.due': 'Due date',
+      'field.priority': 'Priority',
+      'field.execution': 'Execution',
+      'field.scheduledAt': 'Scheduled time',
+      'field.dependencyTask': 'Dependency task',
+      'field.dependencyStatus': 'Trigger status',
+      'field.errorHandling': 'On error',
+      'field.errorDelay': 'Auto-reply delay (seconds)',
+      'execution.manual': 'Manual',
+      'execution.schedule': 'Schedule (once)',
+      'execution.dependency': 'Dependency trigger',
+      'errorHandling.manual': 'Continue manually',
+      'errorHandling.auto': 'Auto-reply and continue',
+      'blockReason.error': 'Execution error',
+      'blockReason.approval': 'Waiting for approval',
+      'blockReason.question': 'Waiting for answer',
+      'titlePlaceholder': 'Task title',
+      'descriptionPlaceholder': 'What should the task do?',
+      'descriptionHint': 'Paste screenshots with Ctrl+V (up to 4 images, 5MB each)',
+      'workspacePlaceholder': 'Select a workspace…',
+      'workspaceHint': 'The conversation starts in this workspace.',
+      'workspaceMissingOption': '(workspace no longer exists)',
+      'noWorkspaces': 'No workspaces yet. Create one in DSH first.',
+      'modelDefault': 'Default model',
+      'modelUnavailable': 'Current model is unavailable: {name}',
+      'reasoningDefault': 'Default',
+      'reasoningDefaultWith': 'Default ({name})',
+      'permissionDefault': 'Default',
+      'permissionDefaultWith': 'Default ({name})',
+      'unavailableValue': 'Unavailable: {value}',
+      'imagesCount': 'Screenshots {count}/{max}',
+      'addImage': 'Add image',
+      'removeImage': 'Remove image',
+      'start': 'Start',
+      'starting': 'Starting…',
+      'stop': 'Stop',
+      'stopping': 'Stopping…',
+      'confirm': 'Confirm done',
+      'confirming': 'Confirming…',
+      'openSession': 'Open session',
+      'resume': 'Continue',
+      'resuming': 'Continuing…',
+      'loading': 'Loading…',
+      'emptyAll': 'No tasks yet. Click “New task” to create the first one.',
+      'emptyFiltered': 'No tasks match the current filter.',
+      'dueChip': 'Due {date}',
+      'imageChip': 'Screenshots ×{count}',
+      'toast.created': 'Task created',
+      'toast.updated': 'Task saved',
+      'toast.deleted': 'Task deleted',
+      'toast.started': 'Task started',
+      'toast.stopped': 'Task stopped',
+      'toast.confirmed': 'Task marked done',
+      'toast.resumed': 'Task resumed',
+      'error.titleRequired': 'Enter a task title',
+      'error.workspaceRequired': 'Select a workspace',
+      'error.saveFailed': 'Save failed: {message}',
+      'error.startFailed': 'Could not start the task: {message}',
+      'error.stopFailed': 'Could not stop the task: {message}',
+      'error.confirmFailed': 'Could not confirm the task: {message}',
+      'error.resumeFailed': 'Could not continue the task: {message}',
+      'error.deleteFailed': 'Could not delete the task: {message}',
+      'error.loadFailed': 'Could not load tasks: {message}',
+      'error.loadTaskFailed': 'Could not load the task: {message}',
+      'error.contextFailed': 'Could not load workspaces, models or permissions: {message}',
+      'error.openSessionUnavailable': 'Cannot open the conversation: the session view is unavailable',
+      'error.tooManyImages': 'You can add up to {max} images',
+      'error.imageType': 'Only PNG, JPEG, WebP and GIF images are supported',
+      'error.imageTooLarge': 'Image too large (5MB maximum each)',
+      'error.imageRead': 'Could not read the image',
+      'error.scheduleRequired': 'Choose a scheduled time',
+      'error.dependencyRequired': 'Choose a dependency task',
+      'error.dependencyStatusRequired': 'Choose a trigger status',
+      'execHint.schedule': 'Starts once at the scheduled time; it will not repeat.',
+      'execHint.dependency': 'Starts once when the dependency task enters the selected status; it will not repeat.',
+      'execHint.errorAuto': 'When a run errors and blocks, reply “继续” automatically after the delay; waiting for approval or an answer is never auto-replied.',
+      'dependencyPlaceholder': 'Select a dependency task…',
+      'dependencyMissingOption': '(task no longer exists)',
+      'dependencyChip': 'Depends on {task} → {status}',
+      'scheduleChip': 'Scheduled {time}',
+      'blockedChip': '{reason}',
+      'blockedDetail': '{detail}',
+      'view.list': 'List view',
+      'view.board': 'Board view',
+      'settings': 'Settings',
+      'settings.title': 'Default settings',
+      'settings.hint': 'New tasks use these defaults.',
+      'settings.model': 'Default model',
+      'settings.modelNone': 'None (follow the current DSH default)',
+      'settings.reasoning': 'Default reasoning effort',
+      'settings.reasoningNone': 'None (follow the model default)',
+      'settings.errorHandling': 'Default error handling',
+      'settings.errorDelay': 'Default auto-reply delay (seconds)',
+      'settings.view': 'Default view',
+      'settings.view.list': 'List',
+      'settings.view.board': 'Board',
+      'settings.saved': 'Settings saved',
+      'settings.saveFailed': 'Could not save settings: {message}',
+      'settings.loadFailed': 'Could not load settings: {message}',
+      'board.empty': 'No tasks',
+    };
+
+    /* ----------------------------------------------------------------- css */
+
+    const CSS = `
+.dt-root{color-scheme:light;display:flex;height:100%;min-height:0;position:relative;container-type:inline-size;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1d1e22);font-size:13px}
+body[data-ds-dark-theme] .dt-root{color-scheme:dark}
+.dt-side{width:200px;flex:0 0 200px;min-width:150px;border-right:1px solid var(--dsw-alias-border-l2,#e8e9ee);padding:12px 8px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.dt-side-section{display:flex;flex-direction:column;gap:2px}
+.dt-side-title{margin:12px 8px 4px;font-size:11px;letter-spacing:.08em;color:var(--dsw-alias-label-tertiary,#8b8fa3);font-weight:600}
+.dt-nav{display:flex;align-items:center;gap:8px;padding:7px 9px;border:0;border-radius:8px;cursor:pointer;user-select:none;background:transparent;color:inherit;font:inherit;text-align:left;width:100%}
+.dt-nav:hover{background:var(--dsw-alias-interactive-bg-hover,#f2f3f7)}
+.dt-nav.on{background:var(--dsw-alias-interactive-bg-active,#e8eaf1);font-weight:600}
+.dt-nav-dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px;background:var(--dsw-alias-label-quaternary,#c3c7d4)}
+.dt-nav-dot.all{background:var(--dsw-alias-brand-primary,#2f6bff)}
+.dt-nav-dot.doing{background:var(--dsw-alias-state-business-primary,#2f6bff)}
+.dt-nav-dot.blocked{background:var(--dsw-alias-state-error-primary,#d9382b)}
+.dt-nav-dot.awaiting{background:var(--dsw-alias-state-warn-primary,#e8933a)}
+.dt-nav-dot.done{background:var(--dsw-alias-state-success-primary,#1f8a4c)}
+.dt-nav-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt-nav-count{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8fa3)}
+.dt-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.dt-bar{display:flex;align-items:center;gap:8px;row-gap:8px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--dsw-alias-border-l2,#e8e9ee)}
+.dt-title{font-size:15px;font-weight:650;margin:0 auto 0 0;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dt-search{flex:0 1 220px;min-width:120px;border:1px solid var(--dsw-alias-border-l2,#e0e2ea);background:var(--dsw-alias-bg-layer-1,#fff);color:inherit;border-radius:8px;padding:6px 10px;font:inherit;font-size:12px;outline:none}
+.dt-search:focus{border-color:var(--dsw-alias-brand-primary,#2f6bff)}
+.dt-tabs{display:flex;align-items:center;gap:2px;padding:2px;border-radius:9px;background:var(--dsw-alias-interactive-bg-hover,#f2f3f7)}
+.dt-tab{border:0;background:transparent;color:var(--dsw-alias-label-secondary,#555);font:inherit;font-size:12px;padding:5px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.dt-tab:hover{color:var(--dsw-alias-label-primary,#1d1e22)}
+.dt-tab.on{background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1d1e22);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.dt-btn{border:1px solid var(--dsw-alias-border-l2,#e0e2ea);background:var(--dsw-alias-bg-layer-1,#fff);color:inherit;border-radius:8px;padding:6px 11px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;line-height:1.2}
+.dt-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,#f2f3f7)}
+.dt-btn:disabled{opacity:.55;cursor:default}
+.dt-btn.pri{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#2f6bff));border-color:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary,#2f6bff));color:var(--dsw-alias-label-primary-foreground,#fff)}
+.dt-btn.pri:hover:not(:disabled){background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary,#2f6bff))}
+.dt-btn.ghost{border-color:transparent;background:transparent;color:var(--dsw-alias-label-tertiary,#8b8fa3)}
+.dt-btn.ghost:hover:not(:disabled){color:var(--dsw-alias-label-primary,#1d1e22)}
+.dt-btn.danger{color:var(--dsw-alias-state-error-primary,#d9382b);border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d9382b) 32%,transparent)}
+.dt-btn.danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger,#fdecea)}
+.dt-banner{display:flex;align-items:flex-start;gap:8px;margin:10px 16px 0;padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.5}
+.dt-banner.error{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d9382b) 10%,transparent);color:var(--dsw-alias-state-error-primary,#d9382b)}
+.dt-banner.ok{background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#1f8a4c) 12%,transparent);color:var(--dsw-alias-state-success-primary,#1f8a4c)}
+.dt-banner-x{margin-left:auto;border:0;background:transparent;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
+.dt-list{flex:1;min-height:0;overflow:auto;padding:10px 16px 16px;display:flex;flex-direction:column;gap:8px}
+.dt-empty{padding:36px 16px;text-align:center;color:var(--dsw-alias-label-tertiary,#8b8fa3);font-size:13px}
+.dt-row{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#e8e9ee);border-radius:10px;background:var(--dsw-alias-bg-layer-1,#fff)}
+.dt-row:hover{border-color:var(--dsw-alias-border-l3,#c3c7d4)}
+.dt-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;cursor:pointer;border-radius:6px;outline:none}
+.dt-row-main:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-brand-primary,#2f6bff)}
+.dt-row-top{display:flex;align-items:center;gap:8px;min-width:0}
+.dt-row-title{font-weight:600;font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt-row-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dt-chip{font-size:11px;color:var(--dsw-alias-label-secondary,#666);background:var(--dsw-alias-interactive-bg-hover,#f2f3f7);border-radius:6px;padding:2px 7px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt-chip-overdue{color:var(--dsw-alias-state-error-primary,#d9382b);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d9382b) 10%,transparent)}
+.dt-chip-block{color:var(--dsw-alias-state-error-primary,#d9382b);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d9382b) 10%,transparent)}
+.dt-row-error{font-size:11px;color:var(--dsw-alias-state-error-primary,#d9382b);line-height:1.45;word-break:break-word}
+.dt-row-note{font-size:11px;color:var(--dsw-alias-label-secondary,#666);line-height:1.45;word-break:break-word}
+.dt-row-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;padding-top:1px;flex-wrap:wrap;justify-content:flex-end}
+.dt-pill{display:inline-flex;align-items:center;font-size:11px;border-radius:999px;padding:1px 8px;white-space:nowrap;flex:0 0 auto;font-weight:500}
+.dt-pill-todo{background:var(--dsw-alias-interactive-bg-active,#e8eaf1);color:var(--dsw-alias-label-secondary,#555)}
+.dt-pill-doing{background:var(--dsw-alias-state-business-tertiary,#e8f0ff);color:var(--dsw-alias-state-business-primary,#2f6bff)}
+.dt-pill-blocked{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d9382b) 10%,transparent);color:var(--dsw-alias-state-error-primary,#d9382b)}
+.dt-pill-awaiting{background:var(--dsw-alias-state-warn-tertiary,#fdf1df);color:var(--dsw-alias-state-warn-label,#b06f1f)}
+.dt-pill-done{background:var(--dsw-alias-state-success-tertiary,#e4f6ec);color:var(--dsw-alias-state-success-primary,#1f8a4c)}
+.dt-drawer{width:390px;flex:0 0 390px;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--dsw-alias-border-l2,#e8e9ee);background:var(--dsw-alias-bg-layer-1,#fff)}
+.dt-drawer-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--dsw-alias-border-l2,#e8e9ee)}
+.dt-drawer-title{margin:0 auto 0 0;font-size:14px;font-weight:650}
+.dt-drawer-body{flex:1;min-height:0;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px}
+.dt-drawer-body .dt-banner{margin:0}
+.dt-drawer-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--dsw-alias-border-l2,#e8e9ee);flex-wrap:wrap}
+.dt-foot-spacer{flex:1}
+.dt-field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.dt-field-label{font-size:12px;color:var(--dsw-alias-label-secondary,#555);font-weight:500}
+.dt-field-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8fa3);line-height:1.45;word-break:break-all}
+.dt-field-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:start}
+.dt-input,.dt-select,.dt-textarea{width:100%;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2,#e0e2ea);background:var(--dsw-alias-bg-layer-1,#fff);color:inherit;border-radius:8px;padding:7px 9px;font:inherit;font-size:12px;outline:none}
+.dt-input:focus,.dt-select:focus,.dt-textarea:focus{border-color:var(--dsw-alias-brand-primary,#2f6bff)}
+.dt-textarea{resize:vertical;min-height:120px;line-height:1.55}
+.dt-inline{display:flex;align-items:center;gap:8px}
+.dt-inline .dt-select,.dt-inline .dt-input{flex:1;min-width:0}
+.dt-images{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.dt-images-head{display:flex;align-items:center;gap:8px}
+.dt-images-label{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8fa3);margin-right:auto}
+.dt-thumbs{display:flex;flex-wrap:wrap;gap:8px}
+.dt-thumb-wrap{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,#e8e9ee);background:var(--dsw-alias-interactive-bg-hover,#f2f3f7);flex:0 0 auto}
+.dt-thumb{width:100%;height:100%;object-fit:cover;display:block}
+.dt-thumb-x{position:absolute;top:2px;right:2px;width:18px;height:18px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:12px;line-height:18px;padding:0;cursor:pointer}
+.dt-confirm{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-state-error-primary,#d9382b)}
+.dt-icon-wrap{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px}
+.dt-views{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--dsw-alias-interactive-bg-hover,#f2f3f7);flex:0 0 auto}
+.dt-view{width:27px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-tertiary,#8b8fa3);cursor:pointer;padding:0}
+.dt-view:hover{color:var(--dsw-alias-label-primary,#1d1e22)}
+.dt-view.on{background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,#1d1e22);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.dt-board{flex:1;min-height:0;overflow:auto;padding:12px 16px 16px;display:flex;align-items:flex-start;gap:10px}
+.dt-kcol{flex:1 1 0;min-width:180px;background:var(--dsw-alias-interactive-bg-hover,#f2f3f7);border:2px solid transparent;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:8px;align-self:stretch}
+.dt-kcol.on{border-color:var(--dsw-alias-brand-primary,#2f6bff)}
+.dt-khead{display:flex;align-items:center;gap:6px;padding:2px 4px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#555)}
+.dt-kcount{margin-left:auto;font-size:11px;font-weight:400;color:var(--dsw-alias-label-tertiary,#8b8fa3)}
+.dt-kdot{width:7px;height:7px;border-radius:50%;flex:0 0 7px;background:var(--dsw-alias-label-quaternary,#c3c7d4)}
+.dt-kdot.todo{background:var(--dsw-alias-label-quaternary,#c3c7d4)}
+.dt-kdot.doing{background:var(--dsw-alias-state-business-primary,#2f6bff)}
+.dt-kdot.blocked{background:var(--dsw-alias-state-error-primary,#d9382b)}
+.dt-kdot.awaiting{background:var(--dsw-alias-state-warn-primary,#e8933a)}
+.dt-kdot.done{background:var(--dsw-alias-state-success-primary,#1f8a4c)}
+.dt-kbody{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+.dt-kempty{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8fa3);padding:4px 6px;text-align:center}
+.dt-card{background:var(--dsw-alias-bg-layer-1,#fff);border:1px solid var(--dsw-alias-border-l2,#e8e9ee);border-radius:9px;padding:8px 9px;display:flex;flex-direction:column;gap:6px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.05);outline:none}
+.dt-card:hover{border-color:var(--dsw-alias-border-l3,#c3c7d4)}
+.dt-card:focus-visible{box-shadow:0 0 0 2px var(--dsw-alias-brand-primary,#2f6bff)}
+.dt-card-title{font-size:13px;font-weight:600;line-height:1.45;word-break:break-word}
+.dt-card-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dt-card-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.dt-card-actions .dt-btn{padding:4px 8px;font-size:11px}
+.dt-modal-mask{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(12,14,20,.3)}
+.dt-modal{width:min(440px,100%);max-height:100%;overflow:auto;background:var(--dsw-alias-bg-layer-1,#fff);border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.28);display:flex;flex-direction:column}
+.dt-modal-head{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--dsw-alias-border-l2,#e8e9ee)}
+.dt-modal-title{margin:0 auto 0 0;font-size:14px;font-weight:650}
+.dt-modal-body{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.dt-modal-foot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-l2,#e8e9ee)}
+.dt-modal .dt-banner{margin:0}
+@container (max-width: 820px){
+  .dt-side{display:none}
+  .dt-drawer{position:absolute;top:0;right:0;bottom:0;width:min(420px,100%);box-shadow:-8px 0 24px rgba(0,0,0,.12);z-index:5}
+}
+`;
+
+    /* -------------------------------------------------------------- helpers */
+
+    function ensureStyle() {
+      const existing = document.getElementById(STYLE_ID);
+      if (existing) {
+        if (existing.textContent !== CSS) existing.textContent = CSS;
+        return;
+      }
+      const style = document.createElement('style');
+      style.id = STYLE_ID;
+      style.textContent = CSS;
+      document.head.appendChild(style);
+    }
+
+    function fmt(template, params) {
+      if (!params) return String(template);
+      return String(template).replace(/\{(\w+)\}/g, (match, key) => (key in params ? String(params[key]) : match));
+    }
+
+    function createTranslator(ctx) {
+      const dicts = { en: DICT_EN, zh: DICT_ZH };
+      let bound = null;
+      try {
+        if (ctx.locale?.register) {
+          const register = () => {
+            try {
+              const dispose = ctx.locale.register(NS, dicts);
+              return typeof dispose === 'function' ? dispose : undefined;
+            } catch {
+              return undefined;
+            }
+          };
+          if (typeof ctx.effect === 'function') ctx.effect(register);
+          else register();
+        }
+        bound = ctx.locale?.bind?.(NS) ?? null;
+      } catch {
+        bound = null;
+      }
+      return (key, params) => {
+        try {
+          const value = bound?.(key, params);
+          if (typeof value === 'string' && value !== key && value !== '') return value;
+        } catch {
+          /* fall through to the built-in dictionary */
+        }
+        return fmt(DICT_ZH[key] ?? key, params);
+      };
+    }
+
+    function createClient(connection) {
+      return async function rpc(method, payload) {
+        const result = await connection.rpc.call('/api', ENDPOINT, { method, payload: payload ?? {} });
+        if (!result || result.ok !== true) {
+          const error = new Error(result?.error?.message ?? '任务接口调用失败');
+          error.code = result?.error?.code;
+          throw error;
+        }
+        return result.value;
+      };
+    }
+
+    function pad2(value) {
+      return String(value).padStart(2, '0');
+    }
+
+    function dateStr(date) {
+      return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+    }
+
+    function todayStr() {
+      return dateStr(new Date());
+    }
+
+    function addDaysStr(base, days) {
+      const date = new Date(`${base}T00:00:00`);
+      date.setDate(date.getDate() + days);
+      return dateStr(date);
+    }
+
+    function isoToLocalInput(iso) {
+      if (!iso) return '';
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return '';
+      return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+    }
+
+    function localInputToIso(value) {
+      if (!value) return null;
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? null : date.toISOString();
+    }
+
+    function formatDateTime(iso) {
+      const local = isoToLocalInput(iso);
+      return local ? local.replace('T', ' ') : String(iso ?? '');
+    }
+
+    function encodeModel(model) {
+      return model && model.provider && model.model ? JSON.stringify([model.provider, model.model]) : '';
+    }
+
+    function decodeModelKey(key) {
+      if (!key) return null;
+      try {
+        const parts = JSON.parse(key);
+        if (Array.isArray(parts) && typeof parts[0] === 'string' && typeof parts[1] === 'string') {
+          return { provider: parts[0], model: parts[1] };
+        }
+      } catch {
+        /* not an encoded model key */
+      }
+      return null;
+    }
+
+    function findModel(groups, provider, modelId) {
+      for (const group of groups ?? []) {
+        if (group.id !== provider) continue;
+        for (const model of group.models ?? []) {
+          if (model.id === modelId) return { group, model };
+        }
+      }
+      return null;
+    }
+
+    function modelLabel(model) {
+      return `${model.provider}/${model.model}`;
+    }
+
+    function permissionName(context, value) {
+      const option = (context?.permissions?.options ?? []).find((item) => item.value === value);
+      return option?.name ?? value;
+    }
+
+    function workspaceOf(context, id) {
+      return (context?.workspaces ?? []).find((item) => item.id === id) ?? null;
+    }
+
+    function matchesView(task, view, today) {
+      switch (view) {
+        case 'all': return true;
+        case 'todo':
+        case 'doing':
+        case 'blocked':
+        case 'awaiting':
+        case 'done': return task.status === view;
+        case 'today': return task.status !== 'done' && task.due === today;
+        case 'week': return task.status !== 'done' && Boolean(task.due) && task.due > today && task.due <= addDaysStr(today, 6);
+        case 'overdue': return task.status !== 'done' && Boolean(task.due) && task.due < today;
+        case 'nodue': return task.status !== 'done' && !task.due;
+        default: return true;
+      }
+    }
+
+    function matchesSearch(task, query) {
+      const keyword = query.trim().toLowerCase();
+      if (!keyword) return true;
+      return String(task.title ?? '').toLowerCase().includes(keyword)
+        || String(task.description ?? '').toLowerCase().includes(keyword);
+    }
+
+    function imageSrc(image) {
+      return typeof image.data === 'string' && image.data.startsWith('data:')
+        ? image.data
+        : `data:${image.mediaType};base64,${image.data ?? ''}`;
+    }
+
+    function readAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error ?? new Error('read failed'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function emptySettings() {
+      return {
+        defaultModel: null,
+        defaultReasoningEffort: '',
+        defaultErrorHandling: 'manual',
+        defaultErrorDelaySec: 60,
+        defaultView: 'list',
+      };
+    }
+
+    function readStoredView() {
+      try {
+        const value = window.localStorage?.getItem(VIEW_STORAGE_KEY);
+        return VIEW_MODES.includes(value) ? value : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function writeStoredView(mode) {
+      try {
+        window.localStorage?.setItem(VIEW_STORAGE_KEY, mode);
+      } catch {
+        /* storage unavailable — the host setting still persists the choice */
+      }
+    }
+
+    function viewIcon(kind) {
+      const common = {
+        width: 15,
+        height: 15,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.8,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      };
+      if (kind === 'list') {
+        return h('svg', common,
+          h('path', { d: 'M9 6h11M9 12h11M9 18h11' }),
+          h('path', { d: 'M4 6h.01M4 12h.01M4 18h.01' }));
+      }
+      return h('svg', common,
+        h('rect', { x: 3, y: 4, width: 4.5, height: 16, rx: 1 }),
+        h('rect', { x: 9.75, y: 4, width: 4.5, height: 11, rx: 1 }),
+        h('rect', { x: 16.5, y: 4, width: 4.5, height: 7.5, rx: 1 }));
+    }
+
+    function gearIcon() {
+      return h('svg', {
+        width: 15,
+        height: 15,
+        viewBox: '0 0 24 24',
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 1.7,
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      },
+        h('circle', { cx: 12, cy: 12, r: 3 }),
+        h('path', {
+          d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+        }));
+    }
+
+    /* ------------------------------------------------------------ components */
+
+    function StatusPill({ t, status }) {
+      return h('span', { className: `dt-pill dt-pill-${status}` }, t(`status.${status}`));
+    }
+
+    function SideNavItem({ active, label, count, dot, onClick }) {
+      return h('button', {
+        type: 'button',
+        className: `dt-nav${active ? ' on' : ''}`,
+        onClick,
+        'aria-current': active ? 'true' : undefined,
+      },
+        h('span', { className: `dt-nav-dot ${dot ?? ''}`, 'aria-hidden': 'true' }),
+        h('span', { className: 'dt-nav-label' }, label),
+        h('span', { className: 'dt-nav-count' }, String(count)));
+    }
+
+    function Field({ label, hint, children }) {
+      return h('label', { className: 'dt-field' },
+        h('span', { className: 'dt-field-label' }, label),
+        children,
+        hint ? h('span', { className: 'dt-field-hint' }, hint) : null);
+    }
+
+    function taskChips(task, tasks, t, context, today) {
+      const workspace = workspaceOf(context, task.workspaceId);
+      const overdue = Boolean(task.due) && task.status !== 'done' && task.due < today;
+      const modelInfo = task.model ? findModel(context?.models?.groups, task.model.provider, task.model.model) : null;
+      const chips = [];
+      chips.push(h('span', {
+        key: 'ws',
+        className: 'dt-chip',
+        title: workspace?.path ?? task.workspaceId,
+      }, workspace ? (workspace.title || workspace.path) : task.workspaceId));
+      if (task.model) {
+        chips.push(h('span', {
+          key: 'model',
+          className: 'dt-chip',
+          title: modelLabel(task.model) + (task.model.reasoningEffort ? ` (${task.model.reasoningEffort})` : ''),
+        }, modelInfo?.model?.name ?? modelLabel(task.model)));
+      }
+      if (task.permissionPreset) {
+        chips.push(h('span', { key: 'perm', className: 'dt-chip' }, permissionName(context, task.permissionPreset)));
+      }
+      if (task.executionMode === 'schedule') {
+        chips.push(h('span', { key: 'exec', className: 'dt-chip', title: task.scheduledAt ?? '' },
+          t('scheduleChip', { time: formatDateTime(task.scheduledAt) })));
+      } else if (task.executionMode === 'dependency') {
+        const dependency = (tasks ?? []).find((item) => item.id === task.dependencyTaskId);
+        chips.push(h('span', { key: 'exec', className: 'dt-chip', title: task.dependencyTaskId ?? '' },
+          t('dependencyChip', {
+            task: dependency ? dependency.title : (task.dependencyTaskId ?? '').slice(0, 8),
+            status: t(`view.${task.dependencyStatus ?? 'awaiting'}`),
+          })));
+      }
+      if (task.status === 'blocked') {
+        const reason = task.blockReason === 'approval' || task.blockReason === 'question' ? task.blockReason : 'error';
+        chips.push(h('span', { key: 'block', className: 'dt-chip dt-chip-block' }, t(`blockReason.${reason}`)));
+      }
+      if (task.due) {
+        chips.push(h('span', { key: 'due', className: `dt-chip${overdue ? ' dt-chip-overdue' : ''}` }, t('dueChip', { date: task.due })));
+      }
+      chips.push(h('span', { key: 'pri', className: 'dt-chip' }, t(`priority.${task.priority ?? 'normal'}`)));
+      if (task.imageCount > 0) {
+        chips.push(h('span', { key: 'img', className: 'dt-chip' }, t('imageChip', { count: task.imageCount })));
+      }
+      return chips;
+    }
+
+    function TaskRow({ task, tasks, t, context, action, onStart, onStop, onResume, onConfirm, onEdit, onOpenSession }) {
+      const today = todayStr();
+      const busy = action !== undefined;
+      const chips = taskChips(task, tasks, t, context, today);
+
+      return h('div', { className: 'dt-row' },
+        h('div', {
+          className: 'dt-row-main',
+          role: 'button',
+          tabIndex: 0,
+          onClick: () => onEdit(task.id),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              onEdit(task.id);
+            }
+          },
+        },
+          h('div', { className: 'dt-row-top' },
+            h(StatusPill, { t, status: task.status }),
+            h('span', { className: 'dt-row-title', title: task.title }, task.title)),
+          h('div', { className: 'dt-row-meta' }, chips),
+          task.lastError ? h('div', { className: 'dt-row-error' }, task.lastError) : null,
+          task.status === 'blocked' && task.blockReason !== 'error' && task.blockedDetail
+            ? h('div', { className: 'dt-row-note' }, task.blockedDetail)
+            : null),
+        h('div', { className: 'dt-row-actions' },
+          task.status !== 'doing'
+            ? h('button', { type: 'button', className: 'dt-btn', disabled: busy, onClick: () => onEdit(task.id) }, t('edit'))
+            : null,
+          task.sessionId
+            ? h('button', { type: 'button', className: 'dt-btn', onClick: () => onOpenSession(task.sessionId) }, t('openSession'))
+            : null,
+          task.status === 'todo'
+            ? h('button', { type: 'button', className: 'dt-btn pri', disabled: busy, onClick: () => onStart(task.id) }, action === 'start' ? t('starting') : t('start'))
+            : null,
+          task.status === 'doing'
+            ? h('button', { type: 'button', className: 'dt-btn', disabled: busy, onClick: () => onStop(task.id) }, action === 'stop' ? t('stopping') : t('stop'))
+            : null,
+          task.status === 'blocked' && task.blockReason === 'error'
+            ? h('button', { type: 'button', className: 'dt-btn pri', disabled: busy || !task.sessionId, onClick: () => onResume(task.id) }, action === 'resume' ? t('resuming') : t('resume'))
+            : null,
+          task.status === 'blocked'
+            ? h('button', { type: 'button', className: 'dt-btn', disabled: busy, onClick: () => onStop(task.id) }, action === 'stop' ? t('stopping') : t('stop'))
+            : null,
+          task.status === 'awaiting'
+            ? h('button', { type: 'button', className: 'dt-btn pri', disabled: busy, onClick: () => onConfirm(task.id) }, action === 'confirm' ? t('confirming') : t('confirm'))
+            : null));
+    }
+
+    function TaskCard({ task, tasks, t, context, action, onStart, onStop, onResume, onConfirm, onEdit }) {
+      const today = todayStr();
+      const busy = action !== undefined;
+      const chips = taskChips(task, tasks, t, context, today);
+      const stop = (event) => event.stopPropagation();
+
+      const actions = [];
+      if (task.status === 'todo') {
+        actions.push(h('button', {
+          type: 'button',
+          className: 'dt-btn pri',
+          disabled: busy,
+          onClick: (event) => { stop(event); onStart(task.id); },
+        }, action === 'start' ? t('starting') : t('start')));
+      }
+      if (task.status === 'doing') {
+        actions.push(h('button', {
+          type: 'button',
+          className: 'dt-btn',
+          disabled: busy,
+          onClick: (event) => { stop(event); onStop(task.id); },
+        }, action === 'stop' ? t('stopping') : t('stop')));
+      }
+      if (task.status === 'blocked' && task.blockReason === 'error') {
+        actions.push(h('button', {
+          type: 'button',
+          className: 'dt-btn pri',
+          disabled: busy || !task.sessionId,
+          onClick: (event) => { stop(event); onResume(task.id); },
+        }, action === 'resume' ? t('resuming') : t('resume')));
+      }
+      if (task.status === 'blocked') {
+        actions.push(h('button', {
+          type: 'button',
+          className: 'dt-btn',
+          disabled: busy,
+          onClick: (event) => { stop(event); onStop(task.id); },
+        }, action === 'stop' ? t('stopping') : t('stop')));
+      }
+      if (task.status === 'awaiting') {
+        actions.push(h('button', {
+          type: 'button',
+          className: 'dt-btn pri',
+          disabled: busy,
+          onClick: (event) => { stop(event); onConfirm(task.id); },
+        }, action === 'confirm' ? t('confirming') : t('confirm')));
+      }
+      actions.push(h('button', {
+        type: 'button',
+        className: 'dt-btn',
+        disabled: busy,
+        onClick: (event) => { stop(event); onEdit(task.id); },
+      }, t('edit')));
+
+      return h('article', {
+        className: 'dt-card',
+        role: 'button',
+        tabIndex: 0,
+        title: task.title,
+        onClick: () => onEdit(task.id),
+        onKeyDown: (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onEdit(task.id);
+          }
+        },
+      },
+        h('div', { className: 'dt-card-title' }, task.title),
+        h('div', { className: 'dt-card-meta' }, chips),
+        task.lastError ? h('div', { className: 'dt-row-error' }, task.lastError) : null,
+        task.status === 'blocked' && task.blockReason !== 'error' && task.blockedDetail
+          ? h('div', { className: 'dt-row-note' }, task.blockedDetail)
+          : null,
+        h('div', { className: 'dt-card-actions' }, actions));
+    }
+
+    function emptyForm(settings) {
+      const defaults = settings ?? emptySettings();
+      return {
+        id: null,
+        title: '',
+        description: '',
+        workspaceId: '',
+        modelKey: encodeModel(defaults.defaultModel),
+        reasoningEffort: defaults.defaultReasoningEffort ?? '',
+        permissionPreset: '',
+        due: '',
+        priority: 'normal',
+        executionMode: 'manual',
+        scheduledAtLocal: '',
+        dependencyTaskId: '',
+        dependencyStatus: 'awaiting',
+        errorHandling: ERROR_HANDLING.includes(defaults.defaultErrorHandling) ? defaults.defaultErrorHandling : 'manual',
+        errorDelaySec: String(defaults.defaultErrorDelaySec ?? 60),
+        images: [],
+      };
+    }
+
+    function TaskDrawer({ mode, taskId, tasks, context, contextLoaded, contextLoading, contextError, settings, t, rpc, onClose, onSaved, onDeleted }) {
+      const [form, setForm] = React.useState(() => emptyForm(settings));
+      const [loaded, setLoaded] = React.useState(mode === 'create');
+      const [loadError, setLoadError] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState(null);
+      const [imageError, setImageError] = React.useState(null);
+      const [confirmDelete, setConfirmDelete] = React.useState(false);
+      const [deleting, setDeleting] = React.useState(false);
+      const formRef = React.useRef(form);
+      formRef.current = form;
+      const titleRef = React.useRef(null);
+      const fileInputRef = React.useRef(null);
+      const aliveRef = React.useRef(true);
+      const touchedRef = React.useRef(false);
+
+      React.useEffect(() => {
+        aliveRef.current = true;
+        if (mode !== 'edit' || !taskId) return undefined;
+        setLoaded(false);
+        setLoadError(null);
+        rpc('task.get', { id: taskId }).then((value) => {
+          if (!aliveRef.current) return;
+          const task = value.task;
+          setForm({
+            id: task.id,
+            title: task.title ?? '',
+            description: task.description ?? '',
+            workspaceId: task.workspaceId ?? '',
+            modelKey: encodeModel(task.model),
+            reasoningEffort: task.model?.reasoningEffort ?? '',
+            permissionPreset: task.permissionPreset ?? '',
+            due: task.due ?? '',
+            priority: task.priority ?? 'normal',
+            executionMode: task.executionMode ?? 'manual',
+            scheduledAtLocal: isoToLocalInput(task.scheduledAt),
+            dependencyTaskId: task.dependencyTaskId ?? '',
+            dependencyStatus: task.dependencyStatus ?? 'awaiting',
+            errorHandling: task.errorHandling ?? 'manual',
+            errorDelaySec: String(task.errorDelaySec ?? 60),
+            images: (task.images ?? []).map((image) => ({
+              id: image.id,
+              name: image.name,
+              mediaType: image.mediaType,
+              data: image.data,
+            })),
+          });
+          setLoaded(true);
+        }).catch((cause) => {
+          if (!aliveRef.current) return;
+          setLoadError(cause?.message ?? String(cause));
+          setLoaded(true);
+        });
+        return () => { aliveRef.current = false; };
+      }, [mode, taskId, rpc]);
+
+      React.useEffect(() => {
+        if (mode === 'create' && titleRef.current) titleRef.current.focus();
+      }, [mode]);
+
+      // The default settings may arrive after the drawer opened: apply them to a
+      // fresh create form, but never overwrite what the user already typed.
+      React.useEffect(() => {
+        if (mode !== 'create' || touchedRef.current || !settings) return;
+        setForm((current) => ({
+          ...current,
+          modelKey: encodeModel(settings.defaultModel),
+          reasoningEffort: settings.defaultReasoningEffort ?? '',
+          errorHandling: ERROR_HANDLING.includes(settings.defaultErrorHandling) ? settings.defaultErrorHandling : 'manual',
+          errorDelaySec: String(settings.defaultErrorDelaySec ?? 60),
+        }));
+      }, [mode, settings]);
+
+      React.useEffect(() => {
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape' && !busy && !deleting) onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [busy, deleting, onClose]);
+
+      const update = (patch) => {
+        touchedRef.current = true;
+        setForm((current) => ({ ...current, ...patch }));
+      };
+
+      const addFiles = async (input) => {
+        const files = Array.from(input ?? []);
+        if (!files.length) return;
+        const remaining = MAX_IMAGES - formRef.current.images.length;
+        if (remaining <= 0) {
+          setImageError(t('error.tooManyImages', { max: MAX_IMAGES }));
+          return;
+        }
+        setImageError(files.length > remaining ? t('error.tooManyImages', { max: MAX_IMAGES }) : null);
+        const added = [];
+        for (const file of files.slice(0, remaining)) {
+          const mediaType = String(file.type || '').toLowerCase();
+          if (!IMAGE_TYPES.includes(mediaType)) {
+            setImageError(t('error.imageType'));
+            continue;
+          }
+          if (file.size > MAX_IMAGE_BYTES) {
+            setImageError(t('error.imageTooLarge'));
+            continue;
+          }
+          try {
+            const data = await readAsDataUrl(file);
+            added.push({ id: null, name: file.name || 'screenshot', mediaType, data });
+          } catch {
+            setImageError(t('error.imageRead'));
+          }
+        }
+        if (added.length) {
+          setForm((current) => ({ ...current, images: [...current.images, ...added].slice(0, MAX_IMAGES) }));
+        }
+      };
+
+      const onPaste = (event) => {
+        const clipboard = event.clipboardData;
+        if (!clipboard) return;
+        const files = [];
+        for (const item of Array.from(clipboard.items ?? [])) {
+          if (item.kind !== 'file' || !String(item.type || '').startsWith('image/')) continue;
+          const file = item.getAsFile();
+          if (file) files.push(file);
+        }
+        if (!files.length) return;
+        event.preventDefault();
+        void addFiles(files);
+      };
+
+      const removeImage = (index) => {
+        setForm((current) => ({ ...current, images: current.images.filter((_, i) => i !== index) }));
+      };
+
+      const save = async () => {
+        if (busy) return;
+        const current = formRef.current;
+        const title = current.title.trim();
+        if (!title) {
+          setError(t('error.titleRequired'));
+          titleRef.current?.focus();
+          return;
+        }
+        if (!current.workspaceId) {
+          setError(t('error.workspaceRequired'));
+          return;
+        }
+        const executionMode = EXEC_MODES.includes(current.executionMode) ? current.executionMode : 'manual';
+        const scheduledAt = executionMode === 'schedule' ? localInputToIso(current.scheduledAtLocal) : null;
+        if (executionMode === 'schedule' && !scheduledAt) {
+          setError(t('error.scheduleRequired'));
+          return;
+        }
+        if (executionMode === 'dependency' && !current.dependencyTaskId) {
+          setError(t('error.dependencyRequired'));
+          return;
+        }
+        if (executionMode === 'dependency' && !current.dependencyStatus) {
+          setError(t('error.dependencyStatusRequired'));
+          return;
+        }
+        const errorHandling = ERROR_HANDLING.includes(current.errorHandling) ? current.errorHandling : 'manual';
+        const parsedDelay = Number.parseInt(current.errorDelaySec, 10);
+        const errorDelaySec = Number.isFinite(parsedDelay)
+          ? Math.min(86400, Math.max(1, parsedDelay))
+          : 60;
+        setBusy(true);
+        setError(null);
+        try {
+          const model = decodeModelKey(current.modelKey);
+          const task = {
+            ...(current.id ? { id: current.id } : {}),
+            title,
+            description: current.description,
+            workspaceId: current.workspaceId,
+            model: model
+              ? { ...model, ...(current.reasoningEffort ? { reasoningEffort: current.reasoningEffort } : {}) }
+              : null,
+            permissionPreset: current.permissionPreset || null,
+            due: current.due || null,
+            priority: current.priority,
+            executionMode,
+            scheduledAt,
+            dependencyTaskId: executionMode === 'dependency' ? current.dependencyTaskId : null,
+            dependencyStatus: executionMode === 'dependency' ? current.dependencyStatus : null,
+            errorHandling,
+            errorDelaySec,
+            images: current.images.map((image) => ({
+              ...(image.id ? { id: image.id } : {}),
+              name: image.name,
+              mediaType: image.mediaType,
+              data: image.data,
+            })),
+          };
+          const result = await rpc('task.save', { task });
+          onSaved(result.task, current.id ? 'updated' : 'created');
+        } catch (cause) {
+          setError(t('error.saveFailed', { message: cause?.message ?? String(cause) }));
+          setBusy(false);
+        }
+      };
+
+      const removeTask = async () => {
+        if (deleting) return;
+        const id = formRef.current.id;
+        if (!id) return;
+        setDeleting(true);
+        setError(null);
+        try {
+          await rpc('task.delete', { id });
+          onDeleted(id);
+        } catch (cause) {
+          setError(t('error.deleteFailed', { message: cause?.message ?? String(cause) }));
+          setDeleting(false);
+          setConfirmDelete(false);
+        }
+      };
+
+      const workspaces = context?.workspaces ?? [];
+      const groups = context?.models?.groups ?? [];
+      const selectedModel = decodeModelKey(form.modelKey);
+      const foundModel = selectedModel ? findModel(groups, selectedModel.provider, selectedModel.model) : null;
+      const efforts = foundModel?.model?.reasoning?.efforts ?? [];
+      const defaultEffort = foundModel?.model?.reasoning?.defaultEffort ?? '';
+      const permissions = context?.permissions?.options ?? [];
+      const defaultPermission = (permissions.find((option) => option.value === context?.permissions?.defaultPreset))?.name ?? '';
+      const selectedWorkspace = workspaces.find((item) => item.id === form.workspaceId) ?? null;
+      const workspaceKnown = !form.workspaceId || Boolean(selectedWorkspace);
+      const modelMissing = Boolean(selectedModel) && !foundModel;
+      const permissionKnown = !form.permissionPreset || permissions.some((option) => option.value === form.permissionPreset);
+      const disabled = busy || deleting;
+
+      const effortName = (id) => (efforts.find((effort) => effort.id === id)?.name ?? id);
+      const dependencyCandidates = (tasks ?? []).filter((item) => item.id !== form.id);
+      const dependencyKnown = !form.dependencyTaskId
+        || dependencyCandidates.some((item) => item.id === form.dependencyTaskId);
+
+      const imageArea = h('div', { className: 'dt-images' },
+        h('div', { className: 'dt-images-head' },
+          h('span', { className: 'dt-images-label' }, t('imagesCount', { count: form.images.length, max: MAX_IMAGES })),
+          h('button', {
+            type: 'button',
+            className: 'dt-btn',
+            onClick: () => fileInputRef.current?.click(),
+            disabled: disabled || form.images.length >= MAX_IMAGES,
+          }, t('addImage')),
+          h('input', {
+            ref: fileInputRef,
+            type: 'file',
+            accept: IMAGE_TYPES.join(','),
+            multiple: true,
+            style: { display: 'none' },
+            onChange: (event) => {
+              void addFiles(event.target.files);
+              event.target.value = '';
+            },
+          })),
+        imageError ? h('div', { className: 'dt-banner error', role: 'alert' }, imageError) : null,
+        form.images.length
+          ? h('div', { className: 'dt-thumbs' },
+            form.images.map((image, index) => h('div', { key: `${image.id ?? 'new'}-${index}`, className: 'dt-thumb-wrap' },
+              h('img', { className: 'dt-thumb', src: imageSrc(image), alt: image.name, title: image.name }),
+              h('button', {
+                type: 'button',
+                className: 'dt-thumb-x',
+                onClick: () => removeImage(index),
+                disabled,
+                'aria-label': t('removeImage'),
+                title: t('removeImage'),
+              }, '×'))))
+          : null);
+
+      const body = !loaded
+        ? h('div', { className: 'dt-empty' }, t('loading'))
+        : loadError
+          ? h('div', { className: 'dt-banner error', role: 'alert' }, t('error.loadTaskFailed', { message: loadError }))
+          : h(React.Fragment, null,
+            contextError ? h('div', { className: 'dt-banner error', role: 'alert' }, t('error.contextFailed', { message: contextError })) : null,
+            error ? h('div', { className: 'dt-banner error', role: 'alert' }, error) : null,
+            h(Field, { label: t('field.title') },
+              h('input', {
+                ref: titleRef,
+                className: 'dt-input',
+                type: 'text',
+                value: form.title,
+                maxLength: 200,
+                placeholder: t('titlePlaceholder'),
+                disabled,
+                onChange: (event) => update({ title: event.target.value }),
+              })),
+            h('div', { className: 'dt-field' },
+              h('span', { className: 'dt-field-label' }, t('field.description')),
+              h('textarea', {
+                className: 'dt-textarea',
+                rows: 7,
+                value: form.description,
+                placeholder: t('descriptionPlaceholder'),
+                maxLength: 20000,
+                disabled,
+                onChange: (event) => update({ description: event.target.value }),
+                onPaste,
+                onKeyDown: (event) => {
+                  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                    event.preventDefault();
+                    void save();
+                  }
+                },
+              }),
+              h('span', { className: 'dt-field-hint' }, t('descriptionHint')),
+              imageArea),
+            h(Field, {
+              label: t('field.workspace'),
+              hint: !contextLoaded && contextLoading ? t('loading') : (workspaces.length ? t('workspaceHint') : (contextLoaded ? t('noWorkspaces') : '')),
+            },
+              h('select', {
+                className: 'dt-select',
+                value: form.workspaceId,
+                disabled,
+                onChange: (event) => update({ workspaceId: event.target.value }),
+              },
+                h('option', { value: '' }, t('workspacePlaceholder')),
+                workspaces.map((workspace) => h('option', { key: workspace.id, value: workspace.id },
+                  workspace.title || workspace.path)),
+                !workspaceKnown ? h('option', { value: form.workspaceId }, t('workspaceMissingOption')) : null)),
+            h('div', { className: 'dt-field-row' },
+              h(Field, { label: t('field.model') },
+                h('select', {
+                  className: 'dt-select',
+                  value: form.modelKey,
+                  disabled,
+                  onChange: (event) => update({ modelKey: event.target.value, reasoningEffort: '' }),
+                },
+                  h('option', { value: '' }, t('modelDefault')),
+                  modelMissing ? h('option', { value: form.modelKey }, t('modelUnavailable', { name: modelLabel(selectedModel) })) : null,
+                  groups.map((group) => h('optgroup', { key: group.id, label: group.name ?? group.id },
+                    (group.models ?? []).map((model) => h('option', {
+                      key: model.id,
+                      value: encodeModel({ provider: group.id, model: model.id }),
+                    }, model.name ?? model.id)))))),
+              efforts.length
+                ? h(Field, { label: t('field.reasoning') },
+                  h('select', {
+                    className: 'dt-select',
+                    value: form.reasoningEffort,
+                    disabled,
+                    onChange: (event) => update({ reasoningEffort: event.target.value }),
+                  },
+                    h('option', { value: '' }, defaultEffort ? t('reasoningDefaultWith', { name: effortName(defaultEffort) }) : t('reasoningDefault')),
+                    efforts.map((effort) => h('option', { key: effort.id, value: effort.id }, effort.name ?? effort.id))))
+                : null),
+            h('div', { className: 'dt-field-row' },
+              h(Field, { label: t('field.permission') },
+                h('select', {
+                  className: 'dt-select',
+                  value: form.permissionPreset,
+                  disabled,
+                  onChange: (event) => update({ permissionPreset: event.target.value }),
+                },
+                  h('option', { value: '' }, defaultPermission ? t('permissionDefaultWith', { name: defaultPermission }) : t('permissionDefault')),
+                  permissions.map((option) => h('option', {
+                    key: option.value,
+                    value: option.value,
+                    title: option.description ?? '',
+                  }, option.name ?? option.value)),
+                  !permissionKnown ? h('option', { value: form.permissionPreset }, t('unavailableValue', { value: form.permissionPreset })) : null)),
+              h(Field, { label: t('field.due') },
+                h('input', {
+                  className: 'dt-input',
+                  type: 'date',
+                  value: form.due,
+                  disabled,
+                  onChange: (event) => update({ due: event.target.value }),
+                })),
+              h(Field, { label: t('field.priority') },
+                h('select', {
+                  className: 'dt-select',
+                  value: form.priority,
+                  disabled,
+                  onChange: (event) => update({ priority: event.target.value }),
+                }, PRIORITY_ORDER.map((priority) => h('option', { key: priority, value: priority }, t(`priority.${priority}`)))))),
+            h('div', { className: 'dt-field-row' },
+              h(Field, { label: t('field.execution') },
+                h('select', {
+                  className: 'dt-select',
+                  value: form.executionMode,
+                  disabled,
+                  onChange: (event) => update({ executionMode: event.target.value }),
+                }, EXEC_MODES.map((mode) => h('option', { key: mode, value: mode }, t(`execution.${mode}`))))),
+              form.executionMode === 'schedule'
+                ? h(Field, { label: t('field.scheduledAt'), hint: t('execHint.schedule') },
+                  h('input', {
+                    className: 'dt-input',
+                    type: 'datetime-local',
+                    value: form.scheduledAtLocal,
+                    disabled,
+                    onChange: (event) => update({ scheduledAtLocal: event.target.value }),
+                  }))
+                : null,
+              form.executionMode === 'dependency'
+                ? h(Field, { label: t('field.dependencyTask') },
+                  h('select', {
+                    className: 'dt-select',
+                    value: form.dependencyTaskId,
+                    disabled,
+                    onChange: (event) => update({ dependencyTaskId: event.target.value }),
+                  },
+                    h('option', { value: '' }, t('dependencyPlaceholder')),
+                    dependencyCandidates.map((item) => h('option', { key: item.id, value: item.id }, item.title)),
+                    !dependencyKnown ? h('option', { value: form.dependencyTaskId }, t('dependencyMissingOption')) : null))
+                : null),
+            form.executionMode === 'dependency'
+              ? h(Field, { label: t('field.dependencyStatus'), hint: t('execHint.dependency') },
+                h('select', {
+                  className: 'dt-select',
+                  value: form.dependencyStatus,
+                  disabled,
+                  onChange: (event) => update({ dependencyStatus: event.target.value }),
+                }, STATUS_ORDER.map((status) => h('option', { key: status, value: status }, t(`view.${status}`)))))
+              : null,
+            h('div', { className: 'dt-field-row' },
+              h(Field, {
+                label: t('field.errorHandling'),
+                hint: form.errorHandling === 'auto' ? t('execHint.errorAuto') : undefined,
+              },
+                h('select', {
+                  className: 'dt-select',
+                  value: form.errorHandling,
+                  disabled,
+                  onChange: (event) => update({ errorHandling: event.target.value }),
+                }, ERROR_HANDLING.map((value) => h('option', { key: value, value }, t(`errorHandling.${value}`))))),
+              form.errorHandling === 'auto'
+                ? h(Field, { label: t('field.errorDelay') },
+                  h('input', {
+                    className: 'dt-input',
+                    type: 'number',
+                    min: 1,
+                    max: 86400,
+                    step: 1,
+                    value: form.errorDelaySec,
+                    disabled,
+                    onChange: (event) => update({ errorDelaySec: event.target.value }),
+                  }))
+                : null));
+
+      return h('aside', { className: 'dt-drawer', 'aria-label': mode === 'edit' ? t('editTask') : t('newTask') },
+        h('header', { className: 'dt-drawer-head' },
+          h('h3', { className: 'dt-drawer-title' }, mode === 'edit' ? t('editTask') : t('newTask')),
+          h('button', { type: 'button', className: 'dt-btn ghost', onClick: onClose, disabled }, t('close'))),
+        h('div', { className: 'dt-drawer-body' }, body),
+        h('footer', { className: 'dt-drawer-foot' },
+          h('button', {
+            type: 'button',
+            className: 'dt-btn pri',
+            onClick: () => { void save(); },
+            disabled: disabled || !loaded || Boolean(loadError),
+          }, busy ? t('saving') : t('save')),
+          mode === 'edit'
+            ? (confirmDelete
+              ? h('span', { className: 'dt-confirm' },
+                t('deleteConfirm'),
+                h('button', {
+                  type: 'button',
+                  className: 'dt-btn danger',
+                  onClick: () => { void removeTask(); },
+                  disabled: disabled,
+                }, deleting ? t('deleting') : t('delete')),
+                h('button', {
+                  type: 'button',
+                  className: 'dt-btn',
+                  onClick: () => setConfirmDelete(false),
+                  disabled: deleting,
+                }, t('cancel')))
+              : h('button', {
+                type: 'button',
+                className: 'dt-btn danger',
+                onClick: () => setConfirmDelete(true),
+                disabled: disabled,
+              }, t('delete')))
+            : null,
+          h('span', { className: 'dt-foot-spacer' }),
+          h('button', { type: 'button', className: 'dt-btn', onClick: onClose, disabled }, t('close'))));
+    }
+
+    function SettingsDialog({ settings, context, t, rpc, onClose, onSaved }) {
+      const defaults = settings ?? emptySettings();
+      const [form, setForm] = React.useState(() => ({
+        modelKey: encodeModel(defaults.defaultModel),
+        reasoningEffort: defaults.defaultReasoningEffort ?? '',
+        errorHandling: ERROR_HANDLING.includes(defaults.defaultErrorHandling) ? defaults.defaultErrorHandling : 'manual',
+        errorDelaySec: String(defaults.defaultErrorDelaySec ?? 60),
+        view: VIEW_MODES.includes(defaults.defaultView) ? defaults.defaultView : 'list',
+      }));
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState(null);
+
+      React.useEffect(() => {
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape' && !busy) onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [busy, onClose]);
+
+      const update = (patch) => setForm((current) => ({ ...current, ...patch }));
+
+      const groups = context?.models?.groups ?? [];
+      const selectedModel = decodeModelKey(form.modelKey);
+      const foundModel = selectedModel ? findModel(groups, selectedModel.provider, selectedModel.model) : null;
+      const efforts = foundModel?.model?.reasoning?.efforts ?? [];
+      const defaultEffort = foundModel?.model?.reasoning?.defaultEffort ?? '';
+      const effortName = (id) => (efforts.find((effort) => effort.id === id)?.name ?? id);
+
+      const save = async () => {
+        if (busy) return;
+        setBusy(true);
+        setError(null);
+        try {
+          const model = decodeModelKey(form.modelKey);
+          const parsedDelay = Number.parseInt(form.errorDelaySec, 10);
+          const value = await rpc('settings.save', {
+            settings: {
+              defaultModel: model ? { provider: model.provider, model: model.model } : null,
+              defaultReasoningEffort: model ? (form.reasoningEffort ?? '') : '',
+              defaultErrorHandling: form.errorHandling,
+              defaultErrorDelaySec: Number.isFinite(parsedDelay)
+                ? Math.min(86400, Math.max(1, parsedDelay))
+                : 60,
+              defaultView: form.view,
+            },
+          });
+          onSaved(value.settings);
+        } catch (cause) {
+          setError(t('settings.saveFailed', { message: cause?.message ?? String(cause) }));
+          setBusy(false);
+        }
+      };
+
+      const body = h(React.Fragment, null,
+        error ? h('div', { className: 'dt-banner error', role: 'alert' }, error) : null,
+        h('p', { className: 'dt-field-hint', style: { margin: '0' } }, t('settings.hint')),
+        h(Field, { label: t('settings.model') },
+          h('select', {
+            className: 'dt-select',
+            value: form.modelKey,
+            disabled: busy,
+            onChange: (event) => update({ modelKey: event.target.value, reasoningEffort: '' }),
+          },
+            h('option', { value: '' }, t('settings.modelNone')),
+            groups.map((group) => h('optgroup', { key: group.id, label: group.name ?? group.id },
+              (group.models ?? []).map((model) => h('option', {
+                key: model.id,
+                value: encodeModel({ provider: group.id, model: model.id }),
+              }, model.name ?? model.id)))))),
+        efforts.length
+          ? h(Field, { label: t('settings.reasoning') },
+            h('select', {
+              className: 'dt-select',
+              value: form.reasoningEffort,
+              disabled: busy,
+              onChange: (event) => update({ reasoningEffort: event.target.value }),
+            },
+              h('option', { value: '' }, defaultEffort
+                ? t('reasoningDefaultWith', { name: effortName(defaultEffort) })
+                : t('settings.reasoningNone')),
+              efforts.map((effort) => h('option', { key: effort.id, value: effort.id }, effort.name ?? effort.id))))
+          : h(Field, { label: t('settings.reasoning') },
+            h('select', {
+              className: 'dt-select',
+              value: '',
+              disabled: true,
+            }, h('option', { value: '' }, t('settings.reasoningNone')))),
+        h(Field, { label: t('settings.errorHandling') },
+          h('select', {
+            className: 'dt-select',
+            value: form.errorHandling,
+            disabled: busy,
+            onChange: (event) => update({ errorHandling: event.target.value }),
+          }, ERROR_HANDLING.map((value) => h('option', { key: value, value }, t(`errorHandling.${value}`))))),
+        form.errorHandling === 'auto'
+          ? h(Field, { label: t('settings.errorDelay') },
+            h('input', {
+              className: 'dt-input',
+              type: 'number',
+              min: 1,
+              max: 86400,
+              step: 1,
+              value: form.errorDelaySec,
+              disabled: busy,
+              onChange: (event) => update({ errorDelaySec: event.target.value }),
+            }))
+          : null,
+        h(Field, { label: t('settings.view') },
+          h('select', {
+            className: 'dt-select',
+            value: form.view,
+            disabled: busy,
+            onChange: (event) => update({ view: event.target.value }),
+          }, VIEW_MODES.map((mode) => h('option', { key: mode, value: mode }, t(`settings.view.${mode}`))))));
+
+      return h('div', {
+        className: 'dt-modal-mask',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('settings.title'),
+        onClick: (event) => {
+          if (event.target === event.currentTarget && !busy) onClose();
+        },
+      },
+        h('div', { className: 'dt-modal' },
+          h('header', { className: 'dt-modal-head' },
+            h('h3', { className: 'dt-modal-title' }, t('settings.title')),
+            h('button', {
+              type: 'button',
+              className: 'dt-btn ghost',
+              onClick: onClose,
+              disabled: busy,
+            }, t('close'))),
+          h('div', { className: 'dt-modal-body' }, body),
+          h('footer', { className: 'dt-modal-foot' },
+            h('button', {
+              type: 'button',
+              className: 'dt-btn pri',
+              onClick: () => { void save(); },
+              disabled: busy,
+            }, busy ? t('saving') : t('save')),
+            h('span', { className: 'dt-foot-spacer' }),
+            h('button', { type: 'button', className: 'dt-btn', onClick: onClose, disabled: busy }, t('cancel')))));
+    }
+
+    function TaskPage({ connection, t, openSession }) {
+      ensureStyle();
+      const rpc = React.useMemo(() => createClient(connection), [connection]);
+      const [tasks, setTasks] = React.useState([]);
+      const [loaded, setLoaded] = React.useState(false);
+      const [loadError, setLoadError] = React.useState(null);
+      const [context, setContext] = React.useState({ workspaces: [], models: { groups: [], failures: [] }, permissions: { options: [], defaultPreset: '' } });
+      const [contextLoaded, setContextLoaded] = React.useState(false);
+      const [contextLoading, setContextLoading] = React.useState(false);
+      const [contextError, setContextError] = React.useState(null);
+      const [view, setView] = React.useState('all');
+      const [search, setSearch] = React.useState('');
+      const [drawer, setDrawer] = React.useState(null);
+      const [settings, setSettings] = React.useState(emptySettings);
+      const [settingsOpen, setSettingsOpen] = React.useState(false);
+      const [mode, setMode] = React.useState(() => readStoredView());
+      const [pending, setPending] = React.useState({});
+      const [banner, setBanner] = React.useState(null);
+      const aliveRef = React.useRef(true);
+      const pollingRef = React.useRef(false);
+
+      const refresh = React.useCallback(async () => {
+        if (pollingRef.current) return;
+        pollingRef.current = true;
+        try {
+          const value = await rpc('state.get');
+          if (!aliveRef.current) return;
+          setTasks(Array.isArray(value?.tasks) ? value.tasks : []);
+          setLoaded(true);
+          setLoadError(null);
+        } catch (cause) {
+          if (aliveRef.current) setLoadError(cause?.message ?? String(cause));
+        } finally {
+          pollingRef.current = false;
+        }
+      }, [rpc]);
+
+      const loadContext = React.useCallback(async () => {
+        setContextLoading(true);
+        try {
+          const value = await rpc('context.get');
+          if (!aliveRef.current) return;
+          if (value) setContext(value);
+          setContextLoaded(true);
+          setContextError(null);
+        } catch (cause) {
+          if (aliveRef.current) setContextError(cause?.message ?? String(cause));
+        } finally {
+          if (aliveRef.current) setContextLoading(false);
+        }
+      }, [rpc]);
+
+      const loadSettings = React.useCallback(async () => {
+        try {
+          const value = await rpc('settings.get');
+          if (!aliveRef.current) return;
+          if (value?.settings) setSettings({ ...emptySettings(), ...value.settings });
+        } catch (cause) {
+          if (aliveRef.current) {
+            setBanner({ kind: 'error', text: t('settings.loadFailed', { message: cause?.message ?? String(cause) }) });
+          }
+        }
+      }, [rpc, t]);
+
+      React.useEffect(() => {
+        aliveRef.current = true;
+        void refresh();
+        void loadContext();
+        void loadSettings();
+        const timer = setInterval(() => {
+          if (document.visibilityState !== 'hidden') void refresh();
+        }, 4000);
+        const onVisible = () => {
+          if (document.visibilityState !== 'hidden') void refresh();
+        };
+        const onChanged = () => { void refresh(); };
+        document.addEventListener('visibilitychange', onVisible);
+        window.addEventListener('focus', onVisible);
+        window.addEventListener('dsh-tasks:changed', onChanged);
+        return () => {
+          aliveRef.current = false;
+          clearInterval(timer);
+          document.removeEventListener('visibilitychange', onVisible);
+          window.removeEventListener('focus', onVisible);
+          window.removeEventListener('dsh-tasks:changed', onChanged);
+        };
+      }, [refresh, loadContext, loadSettings]);
+
+      React.useEffect(() => {
+        if (!banner || banner.kind !== 'ok') return undefined;
+        const timer = setTimeout(() => {
+          if (aliveRef.current) setBanner((current) => (current === banner ? null : current));
+        }, 2500);
+        return () => clearTimeout(timer);
+      }, [banner]);
+
+      const notify = (kind, text) => setBanner({ kind, text });
+      const openCreate = () => { setDrawer({ mode: 'create' }); void loadContext(); };
+      const openEdit = (id) => { setDrawer({ mode: 'edit', id }); void loadContext(); };
+      const closeDrawer = React.useCallback(() => setDrawer(null), []);
+
+      const effectiveMode = mode ?? settings.defaultView ?? 'list';
+
+      const setViewMode = (next) => {
+        if (!VIEW_MODES.includes(next)) return;
+        setMode(next);
+        writeStoredView(next);
+        const nextSettings = { ...settings, defaultView: next };
+        setSettings(nextSettings);
+        void rpc('settings.save', { settings: nextSettings }).catch(() => undefined);
+      };
+
+      const onSettingsSaved = (saved) => {
+        const next = { ...emptySettings(), ...(saved ?? {}) };
+        setSettings(next);
+        setSettingsOpen(false);
+        setMode(next.defaultView);
+        writeStoredView(next.defaultView);
+        notify('ok', t('settings.saved'));
+      };
+
+      const onSaved = (task, kind) => {
+        setDrawer(null);
+        notify('ok', kind === 'updated' ? t('toast.updated') : t('toast.created'));
+        void refresh();
+      };
+
+      const onDeleted = () => {
+        setDrawer(null);
+        notify('ok', t('toast.deleted'));
+        void refresh();
+      };
+
+      const runAction = async (id, action, call, okText, failText) => {
+        setPending((current) => ({ ...current, [id]: action }));
+        setBanner(null);
+        try {
+          await call();
+          if (aliveRef.current) notify('ok', okText);
+        } catch (cause) {
+          if (aliveRef.current) notify('error', failText(cause?.message ?? String(cause)));
+        } finally {
+          if (aliveRef.current) {
+            setPending((current) => {
+              const next = { ...current };
+              delete next[id];
+              return next;
+            });
+          }
+          void refresh();
+        }
+      };
+
+      const startTask = (id) => runAction(id, 'start', () => rpc('task.start', { id }), t('toast.started'), (message) => t('error.startFailed', { message }));
+      const stopTask = (id) => runAction(id, 'stop', () => rpc('task.stop', { id }), t('toast.stopped'), (message) => t('error.stopFailed', { message }));
+      const resumeTask = (id) => runAction(id, 'resume', () => rpc('task.resume', { id }), t('toast.resumed'), (message) => t('error.resumeFailed', { message }));
+      const confirmTask = (id) => runAction(id, 'confirm', () => rpc('task.confirm', { id }), t('toast.confirmed'), (message) => t('error.confirmFailed', { message }));
+
+      const handleOpenSession = (sessionId) => {
+        if (!openSession || !openSession(sessionId)) notify('error', t('error.openSessionUnavailable'));
+      };
+
+      const today = todayStr();
+      const visible = tasks.filter((task) => matchesView(task, view, today) && matchesSearch(task, search));
+      const countFor = (key) => tasks.filter((task) => matchesView(task, key, today)).length;
+      const smartActive = SMART_VIEWS.includes(view);
+      const boardTasks = tasks.filter((task) => (!smartActive || matchesView(task, view, today)) && matchesSearch(task, search));
+      const boardMode = effectiveMode === 'board';
+
+      return h('div', { className: 'dt-root' },
+        h('aside', { className: 'dt-side' },
+          h('div', { className: 'dt-side-section' },
+            h(SideNavItem, { active: view === 'all', label: t('view.all'), count: tasks.length, dot: 'all', onClick: () => setView('all') }),
+            STATUS_ORDER.map((status) => h(SideNavItem, {
+              key: status,
+              active: view === status,
+              label: t(`view.${status}`),
+              count: countFor(status),
+              dot: status,
+              onClick: () => setView(status),
+            }))),
+          h('div', { className: 'dt-side-section' },
+            h('h4', { className: 'dt-side-title' }, t('smartLists')),
+            SMART_VIEWS.map((smart) => h(SideNavItem, {
+              key: smart,
+              active: view === smart,
+              label: t(`view.${smart}`),
+              count: countFor(smart),
+              dot: '',
+              onClick: () => setView(smart),
+            })))),
+        h('section', { className: 'dt-main' },
+          h('header', { className: 'dt-bar' },
+            h('h2', { className: 'dt-title' }, t('panel')),
+            h('input', {
+              className: 'dt-search',
+              type: 'search',
+              value: search,
+              placeholder: t('searchPlaceholder'),
+              'aria-label': t('searchPlaceholder'),
+              onChange: (event) => setSearch(event.target.value),
+            }),
+            h('div', { className: 'dt-views', role: 'group', 'aria-label': t('settings.view') },
+              VIEW_MODES.map((value) => h('button', {
+                key: value,
+                type: 'button',
+                className: `dt-view${effectiveMode === value ? ' on' : ''}`,
+                title: t(`view.${value}`),
+                'aria-label': t(`view.${value}`),
+                'aria-pressed': effectiveMode === value ? 'true' : 'false',
+                onClick: () => setViewMode(value),
+              }, viewIcon(value)))),
+            boardMode
+              ? null
+              : h('div', { className: 'dt-tabs', role: 'tablist' },
+                VIEW_TABS.map((key) => h('button', {
+                  key,
+                  type: 'button',
+                  role: 'tab',
+                  'aria-selected': view === key,
+                  className: `dt-tab${view === key ? ' on' : ''}`,
+                  onClick: () => setView(key),
+                }, t(`view.${key}`)))),
+            h('button', { type: 'button', className: 'dt-btn pri', onClick: openCreate }, t('newTask')),
+            h('button', {
+              type: 'button',
+              className: 'dt-btn ghost',
+              title: t('settings.title'),
+              'aria-label': t('settings.title'),
+              onClick: () => setSettingsOpen(true),
+            }, gearIcon()),
+            h('button', {
+              type: 'button',
+              className: 'dt-btn',
+              title: t('refresh'),
+              onClick: () => { void refresh(); void loadContext(); },
+            }, t('refresh'))),
+          banner
+            ? h('div', { className: `dt-banner ${banner.kind}`, role: banner.kind === 'error' ? 'alert' : 'status' },
+              h('span', null, banner.text),
+              h('button', { type: 'button', className: 'dt-banner-x', onClick: () => setBanner(null), 'aria-label': t('close') }, '×'))
+            : null,
+          loadError ? h('div', { className: 'dt-banner error', role: 'alert' }, t('error.loadFailed', { message: loadError })) : null,
+          boardMode
+            ? !loaded
+              ? h('div', { className: 'dt-list' }, h('div', { className: 'dt-empty' }, t('loading')))
+              : h('div', { className: 'dt-board' },
+              STATUS_ORDER.map((status) => {
+                const column = boardTasks.filter((task) => task.status === status);
+                return h('section', {
+                  key: status,
+                  className: `dt-kcol${view === status ? ' on' : ''}`,
+                  'aria-label': t(`status.${status}`),
+                },
+                  h('header', { className: 'dt-khead' },
+                    h('span', { className: `dt-kdot ${status}`, 'aria-hidden': 'true' }),
+                    h('span', null, t(`status.${status}`)),
+                    h('span', { className: 'dt-kcount' }, String(column.length))),
+                  h('div', { className: 'dt-kbody' },
+                    column.length
+                      ? column.map((task) => h(TaskCard, {
+                        key: task.id,
+                        task,
+                        tasks,
+                        t,
+                        context,
+                        action: pending[task.id],
+                        onStart: startTask,
+                        onStop: stopTask,
+                        onResume: resumeTask,
+                        onConfirm: confirmTask,
+                        onEdit: openEdit,
+                      }))
+                      : h('div', { className: 'dt-kempty' }, t('board.empty'))));
+              }))
+            : h('div', { className: 'dt-list' },
+              !loaded
+                ? h('div', { className: 'dt-empty' }, t('loading'))
+                : visible.length === 0
+                  ? h('div', { className: 'dt-empty' }, search.trim() || view !== 'all' ? t('emptyFiltered') : t('emptyAll'))
+                  : visible.map((task) => h(TaskRow, {
+                    key: task.id,
+                    task,
+                    tasks,
+                    t,
+                    context,
+                    action: pending[task.id],
+                    onStart: startTask,
+                    onStop: stopTask,
+                    onResume: resumeTask,
+                    onConfirm: confirmTask,
+                    onEdit: openEdit,
+                    onOpenSession: handleOpenSession,
+                  })))),
+        drawer
+          ? h(TaskDrawer, {
+            key: drawer.mode === 'create' ? 'create' : drawer.id,
+            mode: drawer.mode,
+            taskId: drawer.id ?? null,
+            tasks,
+            context,
+            contextLoaded,
+            contextLoading,
+            contextError,
+            settings,
+            t,
+            rpc,
+            onClose: closeDrawer,
+            onSaved,
+            onDeleted,
+          })
+          : null,
+        settingsOpen
+          ? h(SettingsDialog, {
+            settings,
+            context,
+            t,
+            rpc,
+            onClose: () => setSettingsOpen(false),
+            onSaved: onSettingsSaved,
+          })
+          : null);
+    }
+
+    function SidebarIcon() {
+      ensureStyle();
+      return h('span', { className: 'dt-icon-wrap' },
+        h('svg', {
+          width: 20,
+          height: 20,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: 1.7,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+        },
+          h('rect', { x: 3.5, y: 4.5, width: 17, height: 15, rx: 3 }),
+          h('path', { d: 'M7.5 9.2h.01' }),
+          h('path', { d: 'M10.5 9.2h6' }),
+          h('path', { d: 'M7.5 12.8h.01' }),
+          h('path', { d: 'M10.5 12.8h6' }),
+          h('path', { d: 'M7.5 16.4h.01' }),
+          h('path', { d: 'M10.5 16.4h4' })));
+    }
+
+    /* ----------------------------------------------------------------- boot */
+
+    return {
+      name: 'dsh-tasks',
+      inject: ['slots', 'connection', 'locale'],
+      apply(ctx) {
+        ensureStyle();
+        const t = createTranslator(ctx);
+        const connection = ctx.connection;
+        if (!connection?.rpc?.call) return;
+
+        const openSession = (sessionId) => {
+          const ui = ctx.get?.('uiWorkspace');
+          if (!ui || typeof ui.openSession !== 'function') return false;
+          ui.openSession(sessionId);
+          return true;
+        };
+
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: PANEL_ID,
+          locale: NS,
+          inject: () => ({ connection, t, openSession }),
+        }, TaskPage));
+
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: 41,
+          locale: NS,
+          inject: () => ({ connection }),
+          label: () => t('navLabel'),
+        }, SidebarIcon));
+      },
+    };
+  },
+});
