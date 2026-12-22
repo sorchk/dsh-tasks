@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
 
     const DICT_ZH = {
       'panel': '待办任务',
-      'navLabel': '待办任务（工作区）',
+      'navLabel': '待办任务',
       'newTask': '新建任务',
       'editTask': '编辑任务',
       'edit': '编辑',
@@ -188,7 +188,7 @@ window.__ModuleLoader__.load({
 
     const DICT_EN = {
       'panel': 'Tasks',
-      'navLabel': 'Tasks (Workspace)',
+      'navLabel': 'Tasks',
       'newTask': 'New task',
       'editTask': 'Edit task',
       'edit': 'Edit',

@@ -1,7 +1,7 @@
 ## What it does
 
 `dsh-tasks` adds a **Tasks** panel to the DeepSeek Harness web sidebar. Each task belongs to one workspace (projects are intentionally not part of this plugin).
-The sidebar entry is labelled「待办任务（工作区）」/ `Tasks (Workspace)` so it can sit next to the reference `@gorwayne/dsh-gor-tasks` plugin's 「待办任务」 entry.
+The sidebar entry is labelled「待办任务」/ `Tasks`, the same as the panel title. Disable the reference `@gorwayne/dsh-gor-tasks` plugin if the two entries collide.
 
 - Create tasks with a title, description, workspace, optional due date, priority, model and permission preset.
 - Paste screenshots into the description with `Ctrl+V` (or attach image files, up to 4 per task).
