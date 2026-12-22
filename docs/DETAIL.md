@@ -30,6 +30,8 @@ dsh plugin --profile web add github:sorchk/dsh-tasks
 
 The command forwards to `pnpm add` inside `~/.dsh/profiles/<profile>/`; DSH then appends the bundle to that profile's `dsh.profile.bundles` list. Restart the profile's DSH process to load it.
 
+The browser half registers itself under every id the host may use for this package: the id is the bundle entry name, so an install under an alias (for example `@local/dsh-tasks`) keeps working after the package is renamed, and a still-running DSH process that still publishes the old id no longer fails with `loaded without registering "<id>" via __ModuleLoader__.load`.
+
 ## Layout
 
 | File | Role |

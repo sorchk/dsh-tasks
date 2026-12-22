@@ -10,18 +10,52 @@
 /**
  * 浏览器端模块 id 必须与宿主下发的 bundle id 完全一致，否则宿主会拒绝这次注册，
  * 并报 “loaded without registering "<id>" via __ModuleLoader__.load”。
- * 宿主的 bundle id 就是 package.json 的 name（安装目录名、npm 别名都不影响），
- * 所以这里写死包名 dsh-tasks。
  *
- * 不能从脚本地址推导：宿主按批次下发插件，地址形如
- * /plugins/??<包A>/client.js,dsh-tasks/client.js&rev=...，同一批里的多个包共用
- * 一个脚本地址，document.currentScript.src 既带着 “??” 前缀，也分不出是哪个包。
+ * 宿主的 bundle id 是入口包名：profile 里以 “dsh-tasks” 依赖它时 id 是
+ * “dsh-tasks”，以 “@local/dsh-tasks” 这种别名依赖时 id 就是那个别名。宿主不会
+ * 因为包名变了就改用新 id 下发——仍在运行的旧实例继续按旧 id 下发，所以两种 id
+ * 都要注册，同一份工厂注册多次即可（模块系统按 id 分别登记工厂）。
+ *
+ * id 从脚本地址里取：宿主按批次下发插件，地址形如
+ * /plugins/??<包A>/client.js,@local/dsh-tasks/client.js&rev=...，同一批里的多个包
+ * 共用一个脚本地址，分不出是哪个包，但地址里列出了这一批的全部包名，从中挑出
+ * 与本包 basename 相同的即可；再补上 package.json 的 name，兼容宿主重启后改用
+ * 新包名的情况。
  */
-const MODULE_ID = 'dsh-tasks';
+(() => {
+  const PACKAGE_NAME = 'dsh-tasks';
 
-window.__ModuleLoader__.load({
-  id: MODULE_ID,
-  factory: (require) => {
+  /** 列出脚本地址里出现的全部插件 id（批次地址用逗号分隔）。 */
+  const bundleIdsOf = (src) => {
+    const marker = '/plugins/';
+    const at = src.indexOf(marker);
+    if (at < 0) return [];
+    const rest = src.slice(at + marker.length)
+      .replace(/^\?+/, '')
+      .split('&')[0]
+      .split('?')[0];
+    return rest
+      .split(',')
+      .map(part => part.replace(/\/client\.js(\.map)?$/, ''))
+      .filter(id => id.length > 0);
+  };
+
+  /** 本包要注册的模块 id：先用地址里 basename 相同的 id，再补 package.json 的 name。 */
+  const MODULE_IDS = (() => {
+    const ids = [];
+    const src = document.currentScript?.src ?? '';
+    for (const id of bundleIdsOf(src)) {
+      const base = id.slice(id.lastIndexOf('/') + 1);
+      if (base === PACKAGE_NAME && !ids.includes(id)) ids.push(id);
+    }
+    if (!ids.includes(PACKAGE_NAME)) ids.push(PACKAGE_NAME);
+    return [...ids];
+  })();
+
+  /** 同一份工厂只激活一次，避免两个 id 都命中时重复挂载面板。 */
+  let activated = false;
+
+  const factory = (require) => {
     const React = require('react');
     const h = React.createElement;
 
@@ -1899,10 +1933,12 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       name: 'dsh-tasks',
       inject: ['slots', 'connection', 'locale'],
       apply(ctx) {
-        ensureStyle();
-        const t = createTranslator(ctx);
+        if (activated) return;
         const connection = ctx.connection;
         if (!connection?.rpc?.call) return;
+        activated = true;
+        ensureStyle();
+        const t = createTranslator(ctx);
 
         const openSession = (sessionId) => {
           const ui = ctx.get?.('uiWorkspace');
@@ -1928,5 +1964,14 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         }, SidebarIcon));
       },
     };
-  },
-});
+  };
+
+  for (const id of MODULE_IDS) {
+    try {
+      window.__ModuleLoader__.load({ id, factory });
+    } catch (error) {
+      // 同一个 id 已被别的包占用时跳过这一项，其余 id 继续注册。
+      console.warn(`[dsh-tasks] 模块 id "${id}" 注册失败`, error);
+    }
+  }
+})();
