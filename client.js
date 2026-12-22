@@ -8,15 +8,16 @@
  */
 
 /**
- * 模块 id 必须与宿主下发的 bundle id 一致，否则浏览器端会拒绝注册。
- * 宿主按包名下发（/plugins/<package>/client.js），因此这里从实际加载路径推导，
- * 这样即使 profile 里用的是旧包名（@local/dsh-tasks）也不会加载失败。
+ * 浏览器端模块 id 必须与宿主下发的 bundle id 完全一致，否则宿主会拒绝这次注册，
+ * 并报 “loaded without registering "<id>" via __ModuleLoader__.load”。
+ * 宿主的 bundle id 就是 package.json 的 name（安装目录名、npm 别名都不影响），
+ * 所以这里写死包名 dsh-tasks。
+ *
+ * 不能从脚本地址推导：宿主按批次下发插件，地址形如
+ * /plugins/??<包A>/client.js,dsh-tasks/client.js&rev=...，同一批里的多个包共用
+ * 一个脚本地址，document.currentScript.src 既带着 “??” 前缀，也分不出是哪个包。
  */
-const MODULE_ID = (() => {
-  const src = document.currentScript?.src ?? '';
-  const matched = /\/plugins\/(.+)\/client\.js/.exec(src);
-  return matched?.[1] ? decodeURIComponent(matched[1]) : 'dsh-tasks';
-})();
+const MODULE_ID = 'dsh-tasks';
 
 window.__ModuleLoader__.load({
   id: MODULE_ID,
