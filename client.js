@@ -63,14 +63,14 @@
     const NS = 'dsh-tasks-ui';
     const ENDPOINT = 'dsh-tasks/tasks';
     const STYLE_ID = 'dsh-tasks-style';
-    const MAX_IMAGES = 4;
-    const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+    const MAX_FILES = 4;
+    const MAX_FILE_BYTES = 20 * 1024 * 1024;
     const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
     const PRIORITY_ORDER = ['low', 'normal', 'high', 'urgent'];
     const STATUS_ORDER = ['todo', 'doing', 'blocked', 'awaiting', 'done'];
     const VIEW_TABS = ['all', 'todo', 'doing', 'blocked', 'awaiting', 'done'];
     const EXEC_MODES = ['manual', 'schedule', 'dependency'];
-    const ERROR_HANDLING = ['manual', 'auto'];
+    const ERROR_HANDLING = ['manual', 'delay', 'cron'];
     const SMART_VIEWS = ['today', 'week', 'overdue', 'nodue'];
     const VIEW_MODES = ['list', 'board'];
     const VIEW_STORAGE_KEY = 'dsh-tasks:view-mode';
@@ -92,7 +92,6 @@
       'deleteConfirm': '确认删除该任务？',
       'cancel': '取消',
       'searchPlaceholder': '搜索任务…',
-      'smartLists': '智能列表',
       'view.all': '全部任务',
       'view.todo': '待办',
       'view.doing': '进行中',
@@ -126,17 +125,19 @@
       'field.dependencyStatus': '触发状态',
       'field.errorHandling': '错误处理',
       'field.errorDelay': '自动回复延迟（秒）',
+      'field.errorCron': 'cron 表达式（分 时 日 月 周）',
       'execution.manual': '手动执行',
       'execution.schedule': '定时执行（仅一次）',
       'execution.dependency': '依赖触发',
       'errorHandling.manual': '手动继续',
-      'errorHandling.auto': '定时自动回复继续',
+      'errorHandling.delay': '延迟后自动继续',
+      'errorHandling.cron': '按 cron 定时自动继续',
       'blockReason.error': '执行出错',
       'blockReason.approval': '等待授权',
       'blockReason.question': '等待回答',
       'titlePlaceholder': '任务标题',
       'descriptionPlaceholder': '描述任务要做什么…',
-      'descriptionHint': '支持 Ctrl+V 粘贴截图（最多 4 张，单张不超过 5MB）',
+      'descriptionHint': '支持 Ctrl+V 粘贴截图或添加文件（最多 4 个，单个不超过 20MB）',
       'workspacePlaceholder': '选择工作区…',
       'workspaceHint': '开始执行时会在这个工作区新建对话',
       'workspaceMissingOption': '（工作区已不存在）',
@@ -147,10 +148,13 @@
       'reasoningDefaultWith': '默认（{name}）',
       'permissionDefault': '默认',
       'permissionDefaultWith': '默认（{name}）',
+      'permissionReadOnly': '仅可查看',
+      'permissionWorkspaceWrite': '工作区内修改',
+      'permissionFullAccess': '完全权限',
       'unavailableValue': '不可用：{value}',
-      'imagesCount': '截图 {count}/{max}',
-      'addImage': '添加图片',
-      'removeImage': '移除图片',
+      'filesCount': '附件 {count}/{max}',
+      'addFile': '添加文件',
+      'removeFile': '移除附件',
       'start': '开始执行',
       'starting': '启动中…',
       'stop': '停止',
@@ -164,7 +168,7 @@
       'emptyAll': '还没有任务，点击「新建任务」创建第一个任务。',
       'emptyFiltered': '没有符合条件的任务。',
       'dueChip': '截止 {date}',
-      'imageChip': '截图 ×{count}',
+      'fileChip': '附件 ×{count}',
       'toast.created': '任务已创建',
       'toast.updated': '任务已保存',
       'toast.deleted': '任务已删除',
@@ -184,16 +188,22 @@
       'error.loadTaskFailed': '任务详情加载失败：{message}',
       'error.contextFailed': '工作区 / 模型 / 授权信息加载失败：{message}',
       'error.openSessionUnavailable': '无法打开会话：会话界面不可用',
-      'error.tooManyImages': '最多添加 {max} 张图片',
-      'error.imageType': '只支持 PNG、JPEG、WebP、GIF 图片',
-      'error.imageTooLarge': '图片过大（单张不超过 5MB）',
-      'error.imageRead': '图片读取失败',
+      'error.tooManyFiles': '最多添加 {max} 个附件',
+      'error.fileTooLarge': '附件过大（单个不超过 20MB）',
+      'error.fileRead': '附件读取失败',
       'error.scheduleRequired': '请选择定时执行时间',
       'error.dependencyRequired': '请选择依赖的任务',
       'error.dependencyStatusRequired': '请选择触发状态',
+      'error.cronRequired': '请填写 cron 表达式',
+      'error.cronInvalid': 'cron 表达式无效：{message}',
       'execHint.schedule': '到达设定时间后自动开始一次；一旦触发不会重复。',
       'execHint.dependency': '当依赖任务进入所选状态后自动开始一次；一旦触发不会重复。',
-      'execHint.errorAuto': '任务出错进入阻塞后，等待指定秒数自动回复「继续」恢复执行；等待授权/回答时不会自动回复。',
+      'execHint.errorManual': '任务出错进入阻塞后不会自动回复，需要你手动点「继续」。',
+      'execHint.errorDelay': '任务出错进入阻塞后，等待指定秒数自动回复「继续」恢复执行；等待授权/回答时不会自动回复。',
+      'execHint.errorCron': '任务出错进入阻塞后，在下一个 cron 时间点自动回复「继续」恢复执行；等待授权/回答时不会自动回复。',
+      'cronNext': '下次自动继续：{time}',
+      'edit.scopeError': '任务进行中或因出错阻塞：只能修改错误处理方式，其余字段保持不变。',
+      'edit.scopeNone': '该任务当前状态不可编辑。',
       'dependencyPlaceholder': '选择依赖的任务…',
       'dependencyMissingOption': '（任务已不存在）',
       'dependencyChip': '依赖 {task} → {status}',
@@ -211,6 +221,7 @@
       'settings.reasoningNone': '不指定（跟随模型默认）',
       'settings.errorHandling': '默认错误处理方式',
       'settings.errorDelay': '默认自动回复延迟（秒）',
+      'settings.errorCron': '默认 cron 表达式',
       'settings.view': '默认视图',
       'settings.view.list': '列表',
       'settings.view.board': '看板',
@@ -235,7 +246,6 @@
       'deleteConfirm': 'Delete this task?',
       'cancel': 'Cancel',
       'searchPlaceholder': 'Search tasks…',
-      'smartLists': 'Smart lists',
       'view.all': 'All tasks',
       'view.todo': 'To do',
       'view.doing': 'In progress',
@@ -269,17 +279,19 @@
       'field.dependencyStatus': 'Trigger status',
       'field.errorHandling': 'On error',
       'field.errorDelay': 'Auto-reply delay (seconds)',
+      'field.errorCron': 'Cron expression (min hour dom month dow)',
       'execution.manual': 'Manual',
       'execution.schedule': 'Schedule (once)',
       'execution.dependency': 'Dependency trigger',
       'errorHandling.manual': 'Continue manually',
-      'errorHandling.auto': 'Auto-reply and continue',
+      'errorHandling.delay': 'Auto-continue after a delay',
+      'errorHandling.cron': 'Auto-continue on a cron schedule',
       'blockReason.error': 'Execution error',
       'blockReason.approval': 'Waiting for approval',
       'blockReason.question': 'Waiting for answer',
       'titlePlaceholder': 'Task title',
       'descriptionPlaceholder': 'What should the task do?',
-      'descriptionHint': 'Paste screenshots with Ctrl+V (up to 4 images, 5MB each)',
+      'descriptionHint': 'Paste screenshots with Ctrl+V or add files (up to 4 files, 20MB each)',
       'workspacePlaceholder': 'Select a workspace…',
       'workspaceHint': 'The conversation starts in this workspace.',
       'workspaceMissingOption': '(workspace no longer exists)',
@@ -290,10 +302,13 @@
       'reasoningDefaultWith': 'Default ({name})',
       'permissionDefault': 'Default',
       'permissionDefaultWith': 'Default ({name})',
+      'permissionReadOnly': 'Read Only',
+      'permissionWorkspaceWrite': 'Workspace Write',
+      'permissionFullAccess': 'Full access',
       'unavailableValue': 'Unavailable: {value}',
-      'imagesCount': 'Screenshots {count}/{max}',
-      'addImage': 'Add image',
-      'removeImage': 'Remove image',
+      'filesCount': 'Attachments {count}/{max}',
+      'addFile': 'Add file',
+      'removeFile': 'Remove attachment',
       'start': 'Start',
       'starting': 'Starting…',
       'stop': 'Stop',
@@ -307,7 +322,7 @@
       'emptyAll': 'No tasks yet. Click “New task” to create the first one.',
       'emptyFiltered': 'No tasks match the current filter.',
       'dueChip': 'Due {date}',
-      'imageChip': 'Screenshots ×{count}',
+      'fileChip': 'Attachments ×{count}',
       'toast.created': 'Task created',
       'toast.updated': 'Task saved',
       'toast.deleted': 'Task deleted',
@@ -327,16 +342,22 @@
       'error.loadTaskFailed': 'Could not load the task: {message}',
       'error.contextFailed': 'Could not load workspaces, models or permissions: {message}',
       'error.openSessionUnavailable': 'Cannot open the conversation: the session view is unavailable',
-      'error.tooManyImages': 'You can add up to {max} images',
-      'error.imageType': 'Only PNG, JPEG, WebP and GIF images are supported',
-      'error.imageTooLarge': 'Image too large (5MB maximum each)',
-      'error.imageRead': 'Could not read the image',
+      'error.tooManyFiles': 'You can add up to {max} files',
+      'error.fileTooLarge': 'File too large (20MB maximum each)',
+      'error.fileRead': 'Could not read the file',
       'error.scheduleRequired': 'Choose a scheduled time',
       'error.dependencyRequired': 'Choose a dependency task',
       'error.dependencyStatusRequired': 'Choose a trigger status',
+      'error.cronRequired': 'Enter a cron expression',
+      'error.cronInvalid': 'Invalid cron expression: {message}',
       'execHint.schedule': 'Starts once at the scheduled time; it will not repeat.',
       'execHint.dependency': 'Starts once when the dependency task enters the selected status; it will not repeat.',
-      'execHint.errorAuto': 'When a run errors and blocks, reply “继续” automatically after the delay; waiting for approval or an answer is never auto-replied.',
+      'execHint.errorManual': 'When a run errors and blocks, nothing is auto-replied — continue the task yourself.',
+      'execHint.errorDelay': 'When a run errors and blocks, reply “继续” automatically after the delay; waiting for approval or an answer is never auto-replied.',
+      'execHint.errorCron': 'When a run errors and blocks, reply “继续” automatically at the next cron time; waiting for approval or an answer is never auto-replied.',
+      'cronNext': 'Next auto-continue: {time}',
+      'edit.scopeError': 'The task is running or blocked by an error: only the error handling can be changed, every other field stays as it is.',
+      'edit.scopeNone': 'This task cannot be edited in its current status.',
       'dependencyPlaceholder': 'Select a dependency task…',
       'dependencyMissingOption': '(task no longer exists)',
       'dependencyChip': 'Depends on {task} → {status}',
@@ -354,6 +375,7 @@
       'settings.reasoningNone': 'None (follow the model default)',
       'settings.errorHandling': 'Default error handling',
       'settings.errorDelay': 'Default auto-reply delay (seconds)',
+      'settings.errorCron': 'Default cron expression',
       'settings.view': 'Default view',
       'settings.view.list': 'List',
       'settings.view.board': 'Board',
@@ -370,7 +392,7 @@
 body[data-ds-dark-theme] .dt-root{color-scheme:dark}
 .dt-side{width:200px;flex:0 0 200px;min-width:150px;border-right:1px solid var(--dsw-alias-border-l2,#e8e9ee);padding:12px 8px;display:flex;flex-direction:column;gap:2px;overflow:auto}
 .dt-side-section{display:flex;flex-direction:column;gap:2px}
-.dt-side-title{margin:12px 8px 4px;font-size:11px;letter-spacing:.08em;color:var(--dsw-alias-label-tertiary,#8b8fa3);font-weight:600}
+.dt-side-divider{height:1px;flex:0 0 1px;background:var(--dsw-alias-border-l2,#e8e9ee);margin:12px 4px 10px}
 .dt-nav{display:flex;align-items:center;gap:8px;padding:7px 9px;border:0;border-radius:8px;cursor:pointer;user-select:none;background:transparent;color:inherit;font:inherit;text-align:left;width:100%}
 .dt-nav:hover{background:var(--dsw-alias-interactive-bg-hover,#f2f3f7)}
 .dt-nav.on{background:var(--dsw-alias-interactive-bg-active,#e8eaf1);font-weight:600}
@@ -402,6 +424,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
 .dt-btn.danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger,#fdecea)}
 .dt-banner{display:flex;align-items:flex-start;gap:8px;margin:10px 16px 0;padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.5}
 .dt-banner.error{background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#d9382b) 10%,transparent);color:var(--dsw-alias-state-error-primary,#d9382b)}
+.dt-banner.info{background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f6bff) 10%,transparent);color:var(--dsw-alias-brand-primary,#2f6bff)}
 .dt-banner.ok{background:color-mix(in srgb,var(--dsw-alias-state-success-primary,#1f8a4c) 12%,transparent);color:var(--dsw-alias-state-success-primary,#1f8a4c)}
 .dt-banner-x{margin-left:auto;border:0;background:transparent;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
 .dt-list{flex:1;min-height:0;overflow:auto;padding:10px 16px 16px;display:flex;flex-direction:column;gap:8px}
@@ -448,6 +471,10 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
 .dt-thumb-wrap{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,#e8e9ee);background:var(--dsw-alias-interactive-bg-hover,#f2f3f7);flex:0 0 auto}
 .dt-thumb{width:100%;height:100%;object-fit:cover;display:block}
 .dt-thumb-x{position:absolute;top:2px;right:2px;width:18px;height:18px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:12px;line-height:18px;padding:0;cursor:pointer}
+.dt-file-entries{display:flex;flex-direction:column;gap:4px}
+.dt-file-entry{display:flex;align-items:center;gap:6px;font-size:11px;color:inherit;background:var(--dsw-alias-interactive-bg-hover,#f2f3f7);border-radius:6px;padding:4px 6px}
+.dt-file-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt-file-x{border:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8b8fa3);cursor:pointer;font-size:14px;line-height:1;padding:0 2px}
 .dt-confirm{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-state-error-primary,#d9382b)}
 .dt-icon-wrap{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px}
 .dt-views{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--dsw-alias-interactive-bg-hover,#f2f3f7);flex:0 0 auto}
@@ -616,9 +643,23 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       return `${model.provider}/${model.model}`;
     }
 
-    function permissionName(context, value) {
+    const BUILTIN_PERMISSION_LABELS = new Map([
+      ['read-only', { key: 'permissionReadOnly', en: 'Read Only' }],
+      ['workspace-write', { key: 'permissionWorkspaceWrite', en: 'Workspace Write' }],
+      ['danger-full-access', { key: 'permissionFullAccess', en: 'Full access' }],
+    ]);
+
+    function permissionLabel(value, name, t) {
+      const builtin = BUILTIN_PERMISSION_LABELS.get(value);
+      if (builtin && (name === value || name === builtin.en)) {
+        return t?.(builtin.key) ?? builtin.en;
+      }
+      return name || value;
+    }
+
+    function permissionName(context, value, t) {
       const option = (context?.permissions?.options ?? []).find((item) => item.value === value);
-      return option?.name ?? value;
+      return permissionLabel(value, option?.name ?? value, t);
     }
 
     function workspaceOf(context, id) {
@@ -648,6 +689,27 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         || String(task.description ?? '').toLowerCase().includes(keyword);
     }
 
+    /**
+     * Which fields a task still accepts in its current status.
+     * `all` — everything editable; `error` — only the error handling fields;
+     * `none` — nothing editable.
+     */
+    function editScopeOf(status) {
+      if (status === 'todo') return 'all';
+      if (status === 'doing' || status === 'blocked') return 'error';
+      return 'none';
+    }
+
+    /** Render a cron fire time in the browser's local time. */
+    function formatLocalTime(iso) {
+      const ms = Date.parse(iso);
+      if (!Number.isFinite(ms)) return String(iso ?? '');
+      const date = new Date(ms);
+      const pad = (value) => String(value).padStart(2, '0');
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
+        + `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
     function imageSrc(image) {
       return typeof image.data === 'string' && image.data.startsWith('data:')
         ? image.data
@@ -669,6 +731,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         defaultReasoningEffort: '',
         defaultErrorHandling: 'manual',
         defaultErrorDelaySec: 60,
+        defaultErrorCron: '',
         defaultView: 'list',
       };
     }
@@ -774,7 +837,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         }, modelInfo?.model?.name ?? modelLabel(task.model)));
       }
       if (task.permissionPreset) {
-        chips.push(h('span', { key: 'perm', className: 'dt-chip' }, permissionName(context, task.permissionPreset)));
+        chips.push(h('span', { key: 'perm', className: 'dt-chip' }, permissionName(context, task.permissionPreset, t)));
       }
       if (task.executionMode === 'schedule') {
         chips.push(h('span', { key: 'exec', className: 'dt-chip', title: task.scheduledAt ?? '' },
@@ -795,8 +858,8 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         chips.push(h('span', { key: 'due', className: `dt-chip${overdue ? ' dt-chip-overdue' : ''}` }, t('dueChip', { date: task.due })));
       }
       chips.push(h('span', { key: 'pri', className: 'dt-chip' }, t(`priority.${task.priority ?? 'normal'}`)));
-      if (task.imageCount > 0) {
-        chips.push(h('span', { key: 'img', className: 'dt-chip' }, t('imageChip', { count: task.imageCount })));
+      if (task.fileCount > 0) {
+        chips.push(h('span', { key: 'file', className: 'dt-chip' }, t('fileChip', { count: task.fileCount })));
       }
       return chips;
     }
@@ -945,7 +1008,9 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         dependencyStatus: 'awaiting',
         errorHandling: ERROR_HANDLING.includes(defaults.defaultErrorHandling) ? defaults.defaultErrorHandling : 'manual',
         errorDelaySec: String(defaults.defaultErrorDelaySec ?? 60),
-        images: [],
+        errorCron: defaults.defaultErrorCron ?? '',
+        status: 'todo',
+        files: [],
       };
     }
 
@@ -955,11 +1020,14 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const [loadError, setLoadError] = React.useState(null);
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState(null);
-      const [imageError, setImageError] = React.useState(null);
+      const [fileError, setFileError] = React.useState(null);
       const [confirmDelete, setConfirmDelete] = React.useState(false);
       const [deleting, setDeleting] = React.useState(false);
+      const [cronCheck, setCronCheck] = React.useState({ state: 'idle', message: '', nextIso: null });
       const formRef = React.useRef(form);
       formRef.current = form;
+      const cronCheckRef = React.useRef(cronCheck);
+      cronCheckRef.current = cronCheck;
       const titleRef = React.useRef(null);
       const fileInputRef = React.useRef(null);
       const aliveRef = React.useRef(true);
@@ -989,11 +1057,13 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             dependencyStatus: task.dependencyStatus ?? 'awaiting',
             errorHandling: task.errorHandling ?? 'manual',
             errorDelaySec: String(task.errorDelaySec ?? 60),
-            images: (task.images ?? []).map((image) => ({
-              id: image.id,
-              name: image.name,
-              mediaType: image.mediaType,
-              data: image.data,
+            errorCron: task.errorCron ?? '',
+            status: task.status ?? 'todo',
+            files: (task.files ?? []).map((file) => ({
+              id: file.id,
+              name: file.name,
+              mediaType: file.mediaType,
+              data: file.data,
             })),
           });
           setLoaded(true);
@@ -1019,6 +1089,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
           reasoningEffort: settings.defaultReasoningEffort ?? '',
           errorHandling: ERROR_HANDLING.includes(settings.defaultErrorHandling) ? settings.defaultErrorHandling : 'manual',
           errorDelaySec: String(settings.defaultErrorDelaySec ?? 60),
+          errorCron: settings.defaultErrorCron ?? '',
         }));
       }, [mode, settings]);
 
@@ -1035,35 +1106,54 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         setForm((current) => ({ ...current, ...patch }));
       };
 
+      // Validate the cron expression on the host so the browser and the
+      // scheduler always agree on what "next fire" means.
+      React.useEffect(() => {
+        if (form.errorHandling !== 'cron') {
+          setCronCheck({ state: 'idle', message: '', nextIso: null });
+          return undefined;
+        }
+        const expression = String(form.errorCron ?? '').trim();
+        if (!expression) {
+          setCronCheck({ state: 'empty', message: '', nextIso: null });
+          return undefined;
+        }
+        let alive = true;
+        rpc('cron.inspect', { expression }).then((value) => {
+          if (!alive) return;
+          if (value?.ok) setCronCheck({ state: 'ok', message: '', nextIso: value.nextIso ?? null });
+          else setCronCheck({ state: 'invalid', message: value?.message ?? '', nextIso: null });
+        }).catch((cause) => {
+          if (!alive) return;
+          setCronCheck({ state: 'invalid', message: cause?.message ?? String(cause), nextIso: null });
+        });
+        return () => { alive = false; };
+      }, [form.errorHandling, form.errorCron, rpc]);
+
       const addFiles = async (input) => {
         const files = Array.from(input ?? []);
         if (!files.length) return;
-        const remaining = MAX_IMAGES - formRef.current.images.length;
+        const remaining = MAX_FILES - formRef.current.files.length;
         if (remaining <= 0) {
-          setImageError(t('error.tooManyImages', { max: MAX_IMAGES }));
+          setFileError(t('error.tooManyFiles', { max: MAX_FILES }));
           return;
         }
-        setImageError(files.length > remaining ? t('error.tooManyImages', { max: MAX_IMAGES }) : null);
+        setFileError(files.length > remaining ? t('error.tooManyFiles', { max: MAX_FILES }) : null);
         const added = [];
         for (const file of files.slice(0, remaining)) {
-          const mediaType = String(file.type || '').toLowerCase();
-          if (!IMAGE_TYPES.includes(mediaType)) {
-            setImageError(t('error.imageType'));
-            continue;
-          }
-          if (file.size > MAX_IMAGE_BYTES) {
-            setImageError(t('error.imageTooLarge'));
+          if (file.size > MAX_FILE_BYTES) {
+            setFileError(t('error.fileTooLarge'));
             continue;
           }
           try {
             const data = await readAsDataUrl(file);
-            added.push({ id: null, name: file.name || 'screenshot', mediaType, data });
+            added.push({ id: null, name: file.name || 'file', mediaType: String(file.type || '').toLowerCase(), data });
           } catch {
-            setImageError(t('error.imageRead'));
+            setFileError(t('error.fileRead'));
           }
         }
         if (added.length) {
-          setForm((current) => ({ ...current, images: [...current.images, ...added].slice(0, MAX_IMAGES) }));
+          setForm((current) => ({ ...current, files: [...current.files, ...added].slice(0, MAX_FILES) }));
         }
       };
 
@@ -1081,13 +1171,55 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         void addFiles(files);
       };
 
-      const removeImage = (index) => {
-        setForm((current) => ({ ...current, images: current.images.filter((_, i) => i !== index) }));
+      const removeFile = (index) => {
+        setForm((current) => ({ ...current, files: current.files.filter((_, i) => i !== index) }));
       };
 
       const save = async () => {
         if (busy) return;
         const current = formRef.current;
+        const scope = current.id ? editScopeOf(current.status) : 'all';
+        if (scope === 'none') {
+          setError(t('edit.scopeNone'));
+          return;
+        }
+        const errorHandling = ERROR_HANDLING.includes(current.errorHandling) ? current.errorHandling : 'manual';
+        const parsedDelay = Number.parseInt(current.errorDelaySec, 10);
+        const errorDelaySec = Number.isFinite(parsedDelay)
+          ? Math.min(86400, Math.max(1, parsedDelay))
+          : 60;
+        const errorCron = String(current.errorCron ?? '').trim();
+        if (errorHandling === 'cron') {
+          const check = cronCheckRef.current;
+          if (check.state === 'empty') {
+            setError(t('error.cronRequired'));
+            return;
+          }
+          if (check.state === 'invalid') {
+            setError(t('error.cronInvalid', { message: check.message }));
+            return;
+          }
+          if (check.state !== 'ok') {
+            setError(t('error.cronInvalid', { message: t('error.cronRequired') }));
+            return;
+          }
+        }
+        if (scope === 'error') {
+          // Only the error handling may change; the host keeps every other
+          // field at its current value.
+          setBusy(true);
+          setError(null);
+          try {
+            const result = await rpc('task.save', {
+              task: { id: current.id, errorHandling, errorDelaySec, errorCron },
+            });
+            onSaved(result.task, 'updated');
+          } catch (cause) {
+            setError(t('error.saveFailed', { message: cause?.message ?? String(cause) }));
+            setBusy(false);
+          }
+          return;
+        }
         const title = current.title.trim();
         if (!title) {
           setError(t('error.titleRequired'));
@@ -1112,11 +1244,6 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
           setError(t('error.dependencyStatusRequired'));
           return;
         }
-        const errorHandling = ERROR_HANDLING.includes(current.errorHandling) ? current.errorHandling : 'manual';
-        const parsedDelay = Number.parseInt(current.errorDelaySec, 10);
-        const errorDelaySec = Number.isFinite(parsedDelay)
-          ? Math.min(86400, Math.max(1, parsedDelay))
-          : 60;
         setBusy(true);
         setError(null);
         try {
@@ -1138,11 +1265,12 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             dependencyStatus: executionMode === 'dependency' ? current.dependencyStatus : null,
             errorHandling,
             errorDelaySec,
-            images: current.images.map((image) => ({
-              ...(image.id ? { id: image.id } : {}),
-              name: image.name,
-              mediaType: image.mediaType,
-              data: image.data,
+            errorCron,
+            files: current.files.map((file) => ({
+              ...(file.id ? { id: file.id } : {}),
+              name: file.name,
+              mediaType: file.mediaType,
+              data: file.data,
             })),
           };
           const result = await rpc('task.save', { task });
@@ -1176,12 +1304,31 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const efforts = foundModel?.model?.reasoning?.efforts ?? [];
       const defaultEffort = foundModel?.model?.reasoning?.defaultEffort ?? '';
       const permissions = context?.permissions?.options ?? [];
-      const defaultPermission = (permissions.find((option) => option.value === context?.permissions?.defaultPreset))?.name ?? '';
+      const defaultPermissionOption = permissions.find((option) => option.value === context?.permissions?.defaultPreset);
+      const defaultPermission = defaultPermissionOption
+        ? permissionLabel(defaultPermissionOption.value, defaultPermissionOption.name, t)
+        : '';
       const selectedWorkspace = workspaces.find((item) => item.id === form.workspaceId) ?? null;
       const workspaceKnown = !form.workspaceId || Boolean(selectedWorkspace);
       const modelMissing = Boolean(selectedModel) && !foundModel;
       const permissionKnown = !form.permissionPreset || permissions.some((option) => option.value === form.permissionPreset);
       const disabled = busy || deleting;
+      // A running or blocked task only accepts the error handling fields; a
+      // finished or awaiting-confirmation task accepts nothing at all.
+      const scope = form.id ? editScopeOf(form.status) : 'all';
+      const fieldDisabled = disabled || scope !== 'all';
+      const errorHintKey = form.errorHandling === 'cron'
+        ? 'execHint.errorCron'
+        : (form.errorHandling === 'delay' ? 'execHint.errorDelay' : 'execHint.errorManual');
+      const cronHint = form.errorHandling !== 'cron'
+        ? undefined
+        : (cronCheck.state === 'empty'
+          ? t('error.cronRequired')
+          : (cronCheck.state === 'invalid'
+            ? t('error.cronInvalid', { message: cronCheck.message })
+            : (cronCheck.state === 'ok' && cronCheck.nextIso
+              ? t('cronNext', { time: formatLocalTime(cronCheck.nextIso) })
+              : undefined)));
 
       const effortName = (id) => (efforts.find((effort) => effort.id === id)?.name ?? id);
       const dependencyCandidates = (tasks ?? []).filter((item) => item.id !== form.id);
@@ -1190,17 +1337,16 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
 
       const imageArea = h('div', { className: 'dt-images' },
         h('div', { className: 'dt-images-head' },
-          h('span', { className: 'dt-images-label' }, t('imagesCount', { count: form.images.length, max: MAX_IMAGES })),
+          h('span', { className: 'dt-images-label' }, t('filesCount', { count: form.files.length, max: MAX_FILES })),
           h('button', {
             type: 'button',
             className: 'dt-btn',
             onClick: () => fileInputRef.current?.click(),
-            disabled: disabled || form.images.length >= MAX_IMAGES,
-          }, t('addImage')),
+            disabled: fieldDisabled || form.files.length >= MAX_FILES,
+          }, t('addFile')),
           h('input', {
             ref: fileInputRef,
             type: 'file',
-            accept: IMAGE_TYPES.join(','),
             multiple: true,
             style: { display: 'none' },
             onChange: (event) => {
@@ -1208,19 +1354,25 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
               event.target.value = '';
             },
           })),
-        imageError ? h('div', { className: 'dt-banner error', role: 'alert' }, imageError) : null,
-        form.images.length
-          ? h('div', { className: 'dt-thumbs' },
-            form.images.map((image, index) => h('div', { key: `${image.id ?? 'new'}-${index}`, className: 'dt-thumb-wrap' },
-              h('img', { className: 'dt-thumb', src: imageSrc(image), alt: image.name, title: image.name }),
-              h('button', {
-                type: 'button',
-                className: 'dt-thumb-x',
-                onClick: () => removeImage(index),
-                disabled,
-                'aria-label': t('removeImage'),
-                title: t('removeImage'),
-              }, '×'))))
+        fileError ? h('div', { className: 'dt-banner error', role: 'alert' }, fileError) : null,
+        form.files.length
+          ? h('div', { className: 'dt-file-entries' },
+            form.files.map((file, index) => {
+              const isImage = IMAGE_TYPES.includes(file.mediaType);
+              return h('div', { key: `${file.id ?? 'new'}-${index}`, className: 'dt-file-entry' },
+                isImage
+                  ? h('img', { className: 'dt-thumb', src: imageSrc(file), alt: file.name, title: file.name, style: { width: 28, height: 28, flex: '0 0 auto', borderRadius: 4 } })
+                  : h('span', { className: 'dt-file-icon', title: file.mediaType }, '📎'),
+                h('span', { className: 'dt-file-name', title: file.name }, file.name),
+                h('button', {
+                  type: 'button',
+                  className: 'dt-file-x',
+                  onClick: () => removeFile(index),
+                  disabled: fieldDisabled,
+                  'aria-label': t('removeFile'),
+                  title: t('removeFile'),
+                }, '×'));
+            }))
           : null);
 
       const body = !loaded
@@ -1230,6 +1382,8 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
           : h(React.Fragment, null,
             contextError ? h('div', { className: 'dt-banner error', role: 'alert' }, t('error.contextFailed', { message: contextError })) : null,
             error ? h('div', { className: 'dt-banner error', role: 'alert' }, error) : null,
+            scope === 'error' ? h('div', { className: 'dt-banner info' }, t('edit.scopeError')) : null,
+            scope === 'none' ? h('div', { className: 'dt-banner error', role: 'alert' }, t('edit.scopeNone')) : null,
             h(Field, { label: t('field.title') },
               h('input', {
                 ref: titleRef,
@@ -1238,7 +1392,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 value: form.title,
                 maxLength: 200,
                 placeholder: t('titlePlaceholder'),
-                disabled,
+                disabled: fieldDisabled,
                 onChange: (event) => update({ title: event.target.value }),
               })),
             h('div', { className: 'dt-field' },
@@ -1249,7 +1403,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 value: form.description,
                 placeholder: t('descriptionPlaceholder'),
                 maxLength: 20000,
-                disabled,
+                disabled: fieldDisabled,
                 onChange: (event) => update({ description: event.target.value }),
                 onPaste,
                 onKeyDown: (event) => {
@@ -1268,7 +1422,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
               h('select', {
                 className: 'dt-select',
                 value: form.workspaceId,
-                disabled,
+                disabled: fieldDisabled,
                 onChange: (event) => update({ workspaceId: event.target.value }),
               },
                 h('option', { value: '' }, t('workspacePlaceholder')),
@@ -1280,7 +1434,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 h('select', {
                   className: 'dt-select',
                   value: form.modelKey,
-                  disabled,
+                  disabled: fieldDisabled,
                   onChange: (event) => update({ modelKey: event.target.value, reasoningEffort: '' }),
                 },
                   h('option', { value: '' }, t('modelDefault')),
@@ -1295,7 +1449,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                   h('select', {
                     className: 'dt-select',
                     value: form.reasoningEffort,
-                    disabled,
+                    disabled: fieldDisabled,
                     onChange: (event) => update({ reasoningEffort: event.target.value }),
                   },
                     h('option', { value: '' }, defaultEffort ? t('reasoningDefaultWith', { name: effortName(defaultEffort) }) : t('reasoningDefault')),
@@ -1306,7 +1460,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 h('select', {
                   className: 'dt-select',
                   value: form.permissionPreset,
-                  disabled,
+                  disabled: fieldDisabled,
                   onChange: (event) => update({ permissionPreset: event.target.value }),
                 },
                   h('option', { value: '' }, defaultPermission ? t('permissionDefaultWith', { name: defaultPermission }) : t('permissionDefault')),
@@ -1314,21 +1468,21 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                     key: option.value,
                     value: option.value,
                     title: option.description ?? '',
-                  }, option.name ?? option.value)),
+                  }, permissionLabel(option.value, option.name ?? option.value, t))),
                   !permissionKnown ? h('option', { value: form.permissionPreset }, t('unavailableValue', { value: form.permissionPreset })) : null)),
               h(Field, { label: t('field.due') },
                 h('input', {
                   className: 'dt-input',
                   type: 'date',
                   value: form.due,
-                  disabled,
+                  disabled: fieldDisabled,
                   onChange: (event) => update({ due: event.target.value }),
                 })),
               h(Field, { label: t('field.priority') },
                 h('select', {
                   className: 'dt-select',
                   value: form.priority,
-                  disabled,
+                  disabled: fieldDisabled,
                   onChange: (event) => update({ priority: event.target.value }),
                 }, PRIORITY_ORDER.map((priority) => h('option', { key: priority, value: priority }, t(`priority.${priority}`)))))),
             h('div', { className: 'dt-field-row' },
@@ -1336,7 +1490,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 h('select', {
                   className: 'dt-select',
                   value: form.executionMode,
-                  disabled,
+                  disabled: fieldDisabled,
                   onChange: (event) => update({ executionMode: event.target.value }),
                 }, EXEC_MODES.map((mode) => h('option', { key: mode, value: mode }, t(`execution.${mode}`))))),
               form.executionMode === 'schedule'
@@ -1345,7 +1499,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                     className: 'dt-input',
                     type: 'datetime-local',
                     value: form.scheduledAtLocal,
-                    disabled,
+                    disabled: fieldDisabled,
                     onChange: (event) => update({ scheduledAtLocal: event.target.value }),
                   }))
                 : null,
@@ -1354,7 +1508,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                   h('select', {
                     className: 'dt-select',
                     value: form.dependencyTaskId,
-                    disabled,
+                    disabled: fieldDisabled,
                     onChange: (event) => update({ dependencyTaskId: event.target.value }),
                   },
                     h('option', { value: '' }, t('dependencyPlaceholder')),
@@ -1366,14 +1520,14 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 h('select', {
                   className: 'dt-select',
                   value: form.dependencyStatus,
-                  disabled,
+                  disabled: fieldDisabled,
                   onChange: (event) => update({ dependencyStatus: event.target.value }),
                 }, STATUS_ORDER.map((status) => h('option', { key: status, value: status }, t(`view.${status}`)))))
               : null,
             h('div', { className: 'dt-field-row' },
               h(Field, {
                 label: t('field.errorHandling'),
-                hint: form.errorHandling === 'auto' ? t('execHint.errorAuto') : undefined,
+                hint: t(errorHintKey),
               },
                 h('select', {
                   className: 'dt-select',
@@ -1381,7 +1535,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                   disabled,
                   onChange: (event) => update({ errorHandling: event.target.value }),
                 }, ERROR_HANDLING.map((value) => h('option', { key: value, value }, t(`errorHandling.${value}`))))),
-              form.errorHandling === 'auto'
+              form.errorHandling === 'delay'
                 ? h(Field, { label: t('field.errorDelay') },
                   h('input', {
                     className: 'dt-input',
@@ -1393,6 +1547,17 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                     disabled,
                     onChange: (event) => update({ errorDelaySec: event.target.value }),
                   }))
+                : null,
+              form.errorHandling === 'cron'
+                ? h(Field, { label: t('field.errorCron'), hint: cronHint },
+                  h('input', {
+                    className: 'dt-input',
+                    type: 'text',
+                    value: form.errorCron,
+                    placeholder: '*/5 * * * *',
+                    disabled,
+                    onChange: (event) => update({ errorCron: event.target.value }),
+                  }))
                 : null));
 
       return h('aside', { className: 'dt-drawer', 'aria-label': mode === 'edit' ? t('editTask') : t('newTask') },
@@ -1401,12 +1566,14 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
           h('button', { type: 'button', className: 'dt-btn ghost', onClick: onClose, disabled }, t('close'))),
         h('div', { className: 'dt-drawer-body' }, body),
         h('footer', { className: 'dt-drawer-foot' },
-          h('button', {
-            type: 'button',
-            className: 'dt-btn pri',
-            onClick: () => { void save(); },
-            disabled: disabled || !loaded || Boolean(loadError),
-          }, busy ? t('saving') : t('save')),
+          scope === 'none'
+            ? null
+            : h('button', {
+              type: 'button',
+              className: 'dt-btn pri',
+              onClick: () => { void save(); },
+              disabled: disabled || !loaded || Boolean(loadError),
+            }, busy ? t('saving') : t('save')),
           mode === 'edit'
             ? (confirmDelete
               ? h('span', { className: 'dt-confirm' },
@@ -1441,10 +1608,12 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         reasoningEffort: defaults.defaultReasoningEffort ?? '',
         errorHandling: ERROR_HANDLING.includes(defaults.defaultErrorHandling) ? defaults.defaultErrorHandling : 'manual',
         errorDelaySec: String(defaults.defaultErrorDelaySec ?? 60),
+        errorCron: defaults.defaultErrorCron ?? '',
         view: VIEW_MODES.includes(defaults.defaultView) ? defaults.defaultView : 'list',
       }));
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState(null);
+      const [cronCheck, setCronCheck] = React.useState({ state: 'idle', message: '', nextIso: null });
 
       React.useEffect(() => {
         const onKeyDown = (event) => {
@@ -1456,6 +1625,28 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
 
       const update = (patch) => setForm((current) => ({ ...current, ...patch }));
 
+      React.useEffect(() => {
+        if (form.errorHandling !== 'cron') {
+          setCronCheck({ state: 'idle', message: '', nextIso: null });
+          return undefined;
+        }
+        const expression = String(form.errorCron ?? '').trim();
+        if (!expression) {
+          setCronCheck({ state: 'empty', message: '', nextIso: null });
+          return undefined;
+        }
+        let alive = true;
+        rpc('cron.inspect', { expression }).then((value) => {
+          if (!alive) return;
+          if (value?.ok) setCronCheck({ state: 'ok', message: '', nextIso: value.nextIso ?? null });
+          else setCronCheck({ state: 'invalid', message: value?.message ?? '', nextIso: null });
+        }).catch((cause) => {
+          if (!alive) return;
+          setCronCheck({ state: 'invalid', message: cause?.message ?? String(cause), nextIso: null });
+        });
+        return () => { alive = false; };
+      }, [form.errorHandling, form.errorCron, rpc]);
+
       const groups = context?.models?.groups ?? [];
       const selectedModel = decodeModelKey(form.modelKey);
       const foundModel = selectedModel ? findModel(groups, selectedModel.provider, selectedModel.model) : null;
@@ -1465,6 +1656,16 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
 
       const save = async () => {
         if (busy) return;
+        if (form.errorHandling === 'cron') {
+          if (cronCheck.state === 'empty') {
+            setError(t('error.cronRequired'));
+            return;
+          }
+          if (cronCheck.state !== 'ok') {
+            setError(t('error.cronInvalid', { message: cronCheck.message || t('error.cronRequired') }));
+            return;
+          }
+        }
         setBusy(true);
         setError(null);
         try {
@@ -1478,6 +1679,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
               defaultErrorDelaySec: Number.isFinite(parsedDelay)
                 ? Math.min(86400, Math.max(1, parsedDelay))
                 : 60,
+              defaultErrorCron: String(form.errorCron ?? '').trim(),
               defaultView: form.view,
             },
           });
@@ -1529,7 +1731,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             disabled: busy,
             onChange: (event) => update({ errorHandling: event.target.value }),
           }, ERROR_HANDLING.map((value) => h('option', { key: value, value }, t(`errorHandling.${value}`))))),
-        form.errorHandling === 'auto'
+        form.errorHandling === 'delay'
           ? h(Field, { label: t('settings.errorDelay') },
             h('input', {
               className: 'dt-input',
@@ -1540,6 +1742,26 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
               value: form.errorDelaySec,
               disabled: busy,
               onChange: (event) => update({ errorDelaySec: event.target.value }),
+            }))
+          : null,
+        form.errorHandling === 'cron'
+          ? h(Field, {
+            label: t('settings.errorCron'),
+            hint: cronCheck.state === 'empty'
+              ? t('error.cronRequired')
+              : (cronCheck.state === 'invalid'
+                ? t('error.cronInvalid', { message: cronCheck.message })
+                : (cronCheck.state === 'ok' && cronCheck.nextIso
+                  ? t('cronNext', { time: formatLocalTime(cronCheck.nextIso) })
+                  : undefined)),
+          },
+            h('input', {
+              className: 'dt-input',
+              type: 'text',
+              value: form.errorCron,
+              placeholder: '*/5 * * * *',
+              disabled: busy,
+              onChange: (event) => update({ errorCron: event.target.value }),
             }))
           : null,
         h(Field, { label: t('settings.view') },
@@ -1762,7 +1984,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
               onClick: () => setView(status),
             }))),
           h('div', { className: 'dt-side-section' },
-            h('h4', { className: 'dt-side-title' }, t('smartLists')),
+            h('div', { className: 'dt-side-divider', role: 'separator' }),
             SMART_VIEWS.map((smart) => h(SideNavItem, {
               key: smart,
               active: view === smart,

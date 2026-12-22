@@ -4,29 +4,32 @@
  * Owns the task store (a single JSON document under $DSH_HOME/integrations),
  * exposes a small RPC channel to the browser panel, and drives the task
  * lifecycle by creating a conversation in the task's workspace and sending the
- * task description (plus pasted screenshots) to it.
+ * task description (plus pasted screenshots and file attachments) to it.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { inspectCron, nextCronTime } from './cron.js';
 
 export const name = 'dsh-tasks';
 
 const RPC_PATH = '/api/dsh-tasks/tasks';
 const RPC_METHOD = 'dsh-tasks/tasks';
 const STORE_VERSION = 1;
-const MAX_IMAGES = 4;
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_FILES = 4;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_TITLE = 200;
 const MAX_DESCRIPTION = 20000;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const STATUSES = ['todo', 'doing', 'awaiting', 'blocked', 'done'];
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'];
 const EXEC_MODES = ['manual', 'schedule', 'dependency'];
-const ERROR_HANDLING = ['manual', 'auto'];
+const ERROR_HANDLING = ['manual', 'delay', 'cron'];
+const LEGACY_ERROR_HANDLING = { auto: 'delay' };
 const BLOCK_REASONS = ['error', 'approval', 'question'];
 const DEFAULT_ERROR_DELAY_SEC = 60;
+const MAX_ERROR_CRON = 120;
 const DEFAULT_VIEW = 'list';
 const VIEW_MODES = ['list', 'board'];
 const AUTO_REPLY_TEXT = '继续';
@@ -96,6 +99,59 @@ function validErrorDelay(value, fallback = DEFAULT_ERROR_DELAY_SEC) {
   return Math.min(86400, Math.floor(number));
 }
 
+function validErrorHandling(value, fallback = 'manual') {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return fallback;
+  if (LEGACY_ERROR_HANDLING[text]) return LEGACY_ERROR_HANDLING[text];
+  return ERROR_HANDLING.includes(text) ? text : fallback;
+}
+
+function validErrorCron(value) {
+  return cleanString(value, MAX_ERROR_CRON).trim();
+}
+
+/**
+ * The moment the automatic continue should fire for the given error.
+ *
+ * - manual: never
+ * - delay: the error moment plus the configured delay
+ * - cron: the first matching cron time strictly after the error moment
+ *
+ * @returns {string|null} ISO timestamp, or null when nothing is scheduled.
+ */
+export function computeAutoReplyAt(task, fromMs = null) {
+  const base = fromMs ?? errorMomentMs(task);
+  const handling = validErrorHandling(task?.errorHandling);
+  if (handling === 'manual') return null;
+  let next = null;
+  if (handling === 'delay') {
+    const seconds = validErrorDelay(task?.errorDelaySec);
+    next = base + seconds * 1000;
+    // A stale blocked task waits a fresh window instead of resuming on the
+    // spot; the delay always runs at least the configured seconds.
+    const now = Date.now();
+    if (next <= now) next = now + seconds * 1000;
+  } else if (handling === 'cron') {
+    const expression = validErrorCron(task?.errorCron);
+    if (!expression) return null;
+    next = nextCronTime(expression, base);
+    // The matching slot may already have passed while the task stayed
+    // blocked; roll forward so an edit never resumes the task on the spot.
+    if (next !== null && next <= Date.now()) next = nextCronTime(expression, Date.now());
+  }
+  return next === null ? null : new Date(next).toISOString();
+}
+
+/**
+ * The moment the current error happened: the block timestamp when known,
+ * otherwise now. Delays are counted from the error, not from the moment the
+ * user edits the setting.
+ */
+function errorMomentMs(task) {
+  const blockedAt = typeof task?.blockedAt === 'string' ? Date.parse(task.blockedAt) : NaN;
+  return Number.isFinite(blockedAt) ? blockedAt : Date.now();
+}
+
 function normalizeModel(input) {
   if (!isRecord(input)) return null;
   const provider = cleanString(input.provider, 200).trim();
@@ -109,23 +165,23 @@ function normalizeModel(input) {
   };
 }
 
-function normalizeImageMeta(input) {
+function normalizeStoredFile(input) {
   if (!isRecord(input)) return null;
   const id = cleanString(input.id, 120).trim();
   if (!/^img_[a-z0-9]+$/i.test(id)) return null;
-  const name = cleanString(input.name, 200).trim() || 'image';
+  const name = cleanString(input.name, 200).trim() || 'file';
   const mediaType = cleanString(input.mediaType, 40);
-  if (!IMAGE_TYPES.has(mediaType)) return null;
   return { id, name, mediaType };
 }
 
 function normalizeTask(input) {
   const now = nowIso();
-  const images = Array.isArray(input.images)
-    ? input.images.map(normalizeImageMeta).filter(Boolean).slice(0, MAX_IMAGES)
+  const sourceFiles = Array.isArray(input.files) ? input.files : input.images;
+  const files = Array.isArray(sourceFiles)
+    ? sourceFiles.map(normalizeStoredFile).filter(Boolean).slice(0, MAX_FILES)
     : [];
   const executionMode = EXEC_MODES.includes(input.executionMode) ? input.executionMode : 'manual';
-  const errorHandling = ERROR_HANDLING.includes(input.errorHandling) ? input.errorHandling : 'manual';
+  const errorHandling = validErrorHandling(input.errorHandling);
   return {
     id: typeof input.id === 'string' && input.id ? input.id : newTaskId(),
     title: cleanString(input.title, MAX_TITLE).trim(),
@@ -150,13 +206,14 @@ function normalizeTask(input) {
     dependencyFiredAt: validIso(input.dependencyFiredAt),
     errorHandling,
     errorDelaySec: validErrorDelay(input.errorDelaySec),
+    errorCron: validErrorCron(input.errorCron),
     blockReason: BLOCK_REASONS.includes(input.blockReason) ? input.blockReason : null,
     blockedDetail: typeof input.blockedDetail === 'string' && input.blockedDetail
       ? cleanString(input.blockedDetail, 2000)
       : null,
     blockedAt: validIso(input.blockedAt),
     autoReplyAt: validIso(input.autoReplyAt),
-    images,
+    files,
     sessionId: typeof input.sessionId === 'string' && input.sessionId ? input.sessionId : null,
     lastError: typeof input.lastError === 'string' && input.lastError ? cleanString(input.lastError, 2000) : null,
     createdAt: typeof input.createdAt === 'string' ? input.createdAt : now,
@@ -291,7 +348,7 @@ function createStore(warn = () => {}) {
   return {
     async list() {
       const store = await load();
-      return store.tasks.map((task) => ({ ...task, images: task.images.map((image) => ({ ...image })) }));
+      return store.tasks.map((task) => ({ ...task, files: task.files.map((file) => ({ ...file })) }));
     },
     async get(id) {
       const tasks = await this.list();
@@ -309,6 +366,7 @@ function defaultSettings() {
     defaultReasoningEffort: '',
     defaultErrorHandling: 'manual',
     defaultErrorDelaySec: DEFAULT_ERROR_DELAY_SEC,
+    defaultErrorCron: '',
     defaultView: DEFAULT_VIEW,
   };
 }
@@ -318,10 +376,9 @@ function normalizeSettings(input) {
   return {
     defaultModel: model ? { provider: model.provider, model: model.model } : null,
     defaultReasoningEffort: cleanString(input?.defaultReasoningEffort, 100).trim(),
-    defaultErrorHandling: ERROR_HANDLING.includes(input?.defaultErrorHandling)
-      ? input.defaultErrorHandling
-      : 'manual',
+    defaultErrorHandling: validErrorHandling(input?.defaultErrorHandling),
     defaultErrorDelaySec: validErrorDelay(input?.defaultErrorDelaySec, DEFAULT_ERROR_DELAY_SEC),
+    defaultErrorCron: validErrorCron(input?.defaultErrorCron),
     defaultView: VIEW_MODES.includes(input?.defaultView) ? input.defaultView : DEFAULT_VIEW,
   };
 }
@@ -371,37 +428,46 @@ function createSettingsStore() {
   return { get: load, save };
 }
 
-/* ---------------------------------------------------------------- images */
+/* ---------------------------------------------------------------- files */
 
-function decodeImageData(input) {
+function decodeFileData(input) {
   let data = typeof input?.data === 'string' ? input.data : '';
   const comma = data.indexOf(',');
   if (data.startsWith('data:') && comma !== -1) data = data.slice(comma + 1);
   data = data.replace(/\s+/g, '');
   if (!data || !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length % 4 !== 0) {
-    throw codeError('image-invalid', '图片数据格式无效');
+    throw codeError('file-invalid', '附件数据格式无效');
   }
   const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0;
   const bytes = Math.floor((data.length * 3) / 4) - padding;
-  if (bytes > MAX_IMAGE_BYTES) throw codeError('image-too-large', '图片过大（单张不超过 5MB）');
+  if (bytes > MAX_FILE_BYTES) throw codeError('file-too-large', '附件过大（单个不超过 20MB）');
   return Buffer.from(data, 'base64');
 }
 
-async function writeTaskImages(images) {
+export function validateIncomingFiles(input) {
+  const raw = Array.isArray(input) ? input : [];
+  if (raw.length > MAX_FILES) throw codeError('file-too-many', `最多添加 ${MAX_FILES} 个附件`);
+  return raw.map((file) => {
+    if (!isRecord(file)) throw codeError('file-invalid', '附件数据格式无效');
+    const buffer = decodeFileData(file);
+    const name = cleanString(file.name, 200).trim() || 'file';
+    const mediaType = cleanString(file.mediaType, 40) || 'application/octet-stream';
+    return { buffer, name, mediaType };
+  });
+}
+
+async function writeTaskFiles(files) {
   const entries = [];
   const written = [];
   try {
     await mkdir(imagesDir(), { recursive: true });
-    for (const raw of images) {
-      if (!isRecord(raw)) continue;
-      const mediaType = cleanString(raw.mediaType, 40);
-      if (!IMAGE_TYPES.has(mediaType)) throw codeError('image-invalid', '不支持的图片类型');
-      const bytes = decodeImageData(raw);
+    for (const file of files) {
+      const { buffer, name, mediaType } = file;
       const id = newImageId();
       const target = imagePath(id);
-      await writeFile(target, bytes);
+      await writeFile(target, buffer);
       written.push(target);
-      entries.push({ id, name: cleanString(raw.name, 200).trim() || 'image', mediaType });
+      entries.push({ id, name, mediaType });
     }
   } catch (error) {
     await Promise.all(written.map((file) => rm(file, { force: true }).catch(() => undefined)));
@@ -410,30 +476,63 @@ async function writeTaskImages(images) {
   return { entries, written };
 }
 
-async function readTaskImages(images) {
+async function readTaskFiles(files) {
   const out = [];
-  for (const image of images) {
+  for (const file of files) {
     try {
-      const raw = await readFile(imagePath(image.id));
-      out.push({ ...image, data: raw.toString('base64') });
+      const raw = await readFile(imagePath(file.id));
+      out.push({ ...file, data: raw.toString('base64') });
     } catch {
-      warnImage(`[dsh-tasks] 任务图片文件缺失：${image.id}`);
+      warnImage(`[dsh-tasks] 任务附件文件缺失：${file.id}`);
     }
   }
   return out;
 }
 
+/**
+ * Base64 bytes from a task attachment file, as an async iterable of Uint8Array
+ * chunks for the fileUploads.uploadStream host service.
+ */
+async function* fileChunks(base64) {
+  const buffer = Buffer.from(base64, 'base64');
+  // Yield in bounded chunks so very large files don't become one huge buffer.
+  const chunkSize = 64 * 1024;
+  for (let offset = 0; offset < buffer.length; offset += chunkSize) {
+    const slice = buffer.subarray(offset, offset + chunkSize);
+    yield new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength);
+  }
+}
+
+/**
+ * Persist a non-image attachment in the DSH attachment store and stage it for
+ * the freshly created session, returning the receipt id the session controller
+ * resolves when the prompt is admitted.
+ *
+ * Uses the host-side `uploadStream` (not the Remote-decorated `upload`), which
+ * resolves the receiving Agent from the plain sessionId itself.
+ */
+async function stageFileAttachment(ctx, sessionId, file, signal) {
+  const fileUploads = requireService(ctx, 'fileUploads');
+  const result = await fileUploads.uploadStream({
+    sessionId,
+    data: fileChunks(file.data),
+    name: file.name,
+    signal,
+  });
+  return result.receiptId;
+}
+
 let warnImage = () => {};
 
-async function removeImageFiles(images) {
-  await Promise.all((images ?? []).map((image) => rm(imagePath(image.id), { force: true }).catch(() => undefined)));
+async function removeFileFiles(files) {
+  await Promise.all((files ?? []).map((file) => rm(imagePath(file.id), { force: true }).catch(() => undefined)));
 }
 
 /* --------------------------------------------------------------- summary */
 
 function summarize(task) {
-  const { images, ...rest } = task;
-  return { ...rest, imageCount: images.length };
+  const { files, ...rest } = task;
+  return { ...rest, fileCount: files.length };
 }
 
 const STATUS_RANK = { doing: 0, blocked: 1, awaiting: 2, todo: 3, done: 4 };
@@ -558,12 +657,6 @@ function validExecutionFields(input, existing, settings = defaultSettings(), isN
       && existing.dependencyStatus === dependencyStatus;
     dependencyFiredAt = same ? existing.dependencyFiredAt ?? null : null;
   }
-  const fallbackHandling = isNew
-    ? settings.defaultErrorHandling
-    : (existing?.errorHandling ?? settings.defaultErrorHandling);
-  const fallbackDelay = isNew
-    ? settings.defaultErrorDelaySec
-    : (existing?.errorDelaySec ?? settings.defaultErrorDelaySec);
   return {
     executionMode,
     scheduledAt,
@@ -571,9 +664,50 @@ function validExecutionFields(input, existing, settings = defaultSettings(), isN
     dependencyTaskId,
     dependencyStatus,
     dependencyFiredAt,
-    errorHandling: ERROR_HANDLING.includes(input.errorHandling) ? input.errorHandling : fallbackHandling,
-    errorDelaySec: validErrorDelay(input.errorDelaySec, fallbackDelay),
   };
+}
+
+/**
+ * The three error-handling fields, normalized and validated.
+ * @returns {{errorHandling: string, errorDelaySec: number, errorCron: string}}
+ */
+function validErrorFields(input, existing, settings = defaultSettings(), isNew = false) {
+  const fallbackHandling = validErrorHandling(isNew
+    ? settings.defaultErrorHandling
+    : (existing?.errorHandling ?? settings.defaultErrorHandling));
+  const fallbackDelay = isNew
+    ? settings.defaultErrorDelaySec
+    : (existing?.errorDelaySec ?? settings.defaultErrorDelaySec);
+  const fallbackCron = isNew
+    ? settings.defaultErrorCron
+    : (existing?.errorCron ?? settings.defaultErrorCron);
+  const errorHandling = validErrorHandling(input.errorHandling, fallbackHandling);
+  const hasCron = Object.prototype.hasOwnProperty.call(input, 'errorCron');
+  const errorCron = hasCron ? validErrorCron(input.errorCron) : fallbackCron;
+  if (errorHandling === 'cron') {
+    const checked = inspectCron(errorCron);
+    if (!checked.ok) throw codeError('cron-invalid', checked.message);
+  }
+  return {
+    errorHandling,
+    errorDelaySec: validErrorDelay(input.errorDelaySec, fallbackDelay),
+    errorCron,
+  };
+}
+
+/**
+ * Which parts of a task may be edited in its current status.
+ *
+ * - `all`   : every field is editable (todo)
+ * - `error` : only the three error-handling fields (doing / blocked)
+ * - `none`  : nothing is editable (awaiting / done)
+ */
+export function editScope(task) {
+  const status = task?.status;
+  if (status === 'todo') return 'all';
+  if (status === 'doing') return 'error';
+  if (status === 'blocked') return 'error';
+  return 'none';
 }
 
 /* ------------------------------------------------------------------ rpc */
@@ -775,12 +909,41 @@ function createHandler(store, ctx, settingsStore) {
         logger?.warn?.(`[dsh-tasks] permission catalog failed: ${String(error)}`);
       }
     }
-    return { workspaces, models, permissions, limits: { maxImages: MAX_IMAGES, maxImageBytes: MAX_IMAGE_BYTES } };
+    return { workspaces, models, permissions, limits: { maxFiles: MAX_FILES, maxFileBytes: MAX_FILE_BYTES } };
   }
 
   async function saveTask(payload) {
     const input = isRecord(payload?.task) ? payload.task : payload;
     if (!isRecord(input)) throw codeError('bad-request', '无效的任务数据');
+    const existing = typeof input.id === 'string' && input.id ? await store.get(input.id) : null;
+    const scope = existing ? editScope(existing) : 'all';
+    if (scope === 'none') {
+      throw codeError('task-not-editable', '当前状态的任务不可编辑');
+    }
+    const settings = await settingsStore.get();
+    const isNew = !existing;
+    const error = validErrorFields(input, existing, settings, isNew);
+
+    // A task that is running or blocked by an error only accepts the three
+    // error-handling fields; every other field keeps its current value.
+    if (scope === 'error') {
+      let saved;
+      saved = await store.mutate((data) => {
+        const now = nowIso();
+        const target = data.tasks.find((task) => task.id === existing.id);
+        if (!target) throw codeError('task-not-found', '任务不存在或已被删除');
+        const liveScope = editScope(target);
+        if (liveScope === 'none') throw codeError('task-not-editable', '当前状态的任务不可编辑');
+        Object.assign(target, error, { updatedAt: now });
+        if (target.status === 'blocked' && target.blockReason === 'error') {
+          target.autoReplyAt = computeAutoReplyAt(target);
+        }
+        saved = { ...target, files: target.files.map((file) => ({ ...file })) };
+        return saved;
+      });
+      return { task: saved };
+    }
+
     const title = cleanString(input.title, MAX_TITLE).trim();
     if (!title) throw codeError('title-required', '请填写任务标题');
     const workspaceId = cleanString(input.workspaceId, 200).trim();
@@ -789,10 +952,6 @@ function createHandler(store, ctx, settingsStore) {
     if (workspaceRegistry?.get && !workspaceRegistry.get(workspaceId)) {
       throw codeError('workspace-not-found', '所选工作区不存在，请重新选择');
     }
-    const existing = typeof input.id === 'string' && input.id ? await store.get(input.id) : null;
-    if (existing?.status === 'doing') throw codeError('task-locked', '任务正在进行中，暂不可编辑');
-    const settings = await settingsStore.get();
-    const isNew = !existing;
     const exec = validExecutionFields(input, existing, settings, isNew);
     if (exec.executionMode === 'dependency') {
       if (existing && exec.dependencyTaskId === existing.id) {
@@ -801,9 +960,9 @@ function createHandler(store, ctx, settingsStore) {
       const target = await store.get(exec.dependencyTaskId);
       if (!target) throw codeError('dependency-not-found', '依赖的任务不存在，请重新选择');
     }
-    const rawImages = Array.isArray(input.images) ? input.images.slice(0, MAX_IMAGES + 1) : [];
-    if (rawImages.length > MAX_IMAGES) throw codeError('image-too-many', `最多添加 ${MAX_IMAGES} 张图片`);
-    const { entries: images, written } = await writeTaskImages(rawImages);
+    const rawFiles = Array.isArray(input.files) ? input.files : input.images;
+    const validFiles = validateIncomingFiles(rawFiles);
+    const { entries: files, written } = await writeTaskFiles(validFiles);
     const hasModel = Object.prototype.hasOwnProperty.call(input, 'model');
     const model = hasModel
       ? normalizeModel(input.model)
@@ -819,7 +978,8 @@ function createHandler(store, ctx, settingsStore) {
       due: validDue(input.due),
       priority: PRIORITIES.includes(input.priority) ? input.priority : 'normal',
       ...exec,
-      images,
+      ...error,
+      files,
     };
     let saved;
     try {
@@ -828,19 +988,18 @@ function createHandler(store, ctx, settingsStore) {
         if (existing) {
           const target = data.tasks.find((task) => task.id === existing.id);
           if (!target) throw codeError('task-not-found', '任务不存在或已被删除');
-          if (target.status === 'doing') throw codeError('task-locked', '任务正在进行中，暂不可编辑');
+          const liveScope = editScope(target);
+          if (liveScope === 'none') throw codeError('task-not-editable', '当前状态的任务不可编辑');
           Object.assign(target, fields, { updatedAt: now });
           if (target.status === 'blocked' && target.blockReason === 'error') {
-            target.autoReplyAt = target.errorHandling === 'auto'
-              ? (target.autoReplyAt ?? new Date(Date.now() + target.errorDelaySec * 1000).toISOString())
-              : null;
+            target.autoReplyAt = computeAutoReplyAt(target);
           }
-          saved = { ...target, images: target.images.map((image) => ({ ...image })) };
+          saved = { ...target, files: target.files.map((file) => ({ ...file })) };
           return saved;
         }
         const task = normalizeTask({ ...fields, id: newTaskId(), status: 'todo', createdAt: now, updatedAt: now });
         data.tasks.push(task);
-        saved = { ...task, images: task.images.map((image) => ({ ...image })) };
+        saved = { ...task, files: task.files.map((file) => ({ ...file })) };
         return saved;
       });
     } catch (error) {
@@ -848,8 +1007,8 @@ function createHandler(store, ctx, settingsStore) {
       throw error;
     }
     if (existing) {
-      const keep = new Set(images.map((image) => image.id));
-      await removeImageFiles(existing.images.filter((image) => !keep.has(image.id)));
+      const keep = new Set(files.map((file) => file.id));
+      await removeFileFiles(existing.files.filter((file) => !keep.has(file.id)));
     }
     return { task: saved };
   }
@@ -894,7 +1053,7 @@ function createHandler(store, ctx, settingsStore) {
           scheduleFiredAt: target.executionMode === 'schedule' ? (target.scheduleFiredAt ?? now) : target.scheduleFiredAt,
           dependencyFiredAt: target.executionMode === 'dependency' ? (target.dependencyFiredAt ?? now) : target.dependencyFiredAt,
         });
-        return { ...target, images: target.images.map((image) => ({ ...image })) };
+        return { ...target, files: target.files.map((file) => ({ ...file })) };
       });
       try {
         if (claimed.model) await applyModelSelection(ctx, sessionId, claimed.model);
@@ -904,15 +1063,20 @@ function createHandler(store, ctx, settingsStore) {
         } catch (error) {
           logger?.warn?.(`[dsh-tasks] rename failed: ${String(error?.message ?? error)}`);
         }
-        const images = await readTaskImages(claimed.images);
-        if (images.length !== claimed.images.length) {
-          throw codeError('image-missing', '任务图片文件缺失，请编辑任务重新上传图片');
-        }
-        const content = [{ type: 'text', text: buildPromptText(claimed) }];
-        for (const image of images) {
-          content.push({ type: 'image', mediaType: image.mediaType, data: image.data, name: image.name });
+        const files = await readTaskFiles(claimed.files);
+        if (files.length !== claimed.files.length) {
+          throw codeError('file-missing', '任务附件文件缺失，请编辑任务重新上传附件');
         }
         const abort = new AbortController();
+        const content = [{ type: 'text', text: buildPromptText(claimed) }];
+        for (const file of files) {
+          if (IMAGE_TYPES.has(file.mediaType)) {
+            content.push({ type: 'image', mediaType: file.mediaType, data: file.data, name: file.name });
+          } else {
+            const receiptId = await stageFileAttachment(ctx, sessionId, file, abort.signal);
+            content.push({ type: 'file', receiptId });
+          }
+        }
         await sessionController.prompt({
           requestId: `task-${randomUUID()}`,
           sessionId,
@@ -972,7 +1136,7 @@ function createHandler(store, ctx, settingsStore) {
         autoReplyAt: null,
         updatedAt: nowIso(),
       });
-      return { previous, task: { ...target, images: target.images.map((image) => ({ ...image })) } };
+      return { previous, task: { ...target, files: target.files.map((file) => ({ ...file })) } };
     });
     if (result) {
       if (sessionId) {
@@ -1044,9 +1208,7 @@ function createHandler(store, ctx, settingsStore) {
             blockedDetail: message,
             lastError: message,
             blockedAt: now,
-            autoReplyAt: target.errorHandling === 'auto'
-              ? new Date(Date.now() + target.errorDelaySec * 1000).toISOString()
-              : null,
+            autoReplyAt: computeAutoReplyAt(target, Date.now()),
             updatedAt: now,
           });
         }).catch((cause) => logger?.warn?.(`[dsh-tasks] resume revert failed: ${String(cause)}`));
@@ -1078,7 +1240,7 @@ function createHandler(store, ctx, settingsStore) {
         blockedAt: null,
         autoReplyAt: null,
       });
-      return { ...target, images: target.images.map((image) => ({ ...image })) };
+      return { ...target, files: target.files.map((file) => ({ ...file })) };
     });
     void triggerDependents(id, 'done');
     return { task: summarize(result) };
@@ -1093,9 +1255,9 @@ function createHandler(store, ctx, settingsStore) {
         throw codeError('task-locked', '任务正在执行或阻塞中，请先停止执行再删除');
       }
       data.tasks = data.tasks.filter((item) => item.id !== id);
-      return { ...target, images: target.images.map((image) => ({ ...image })) };
+      return { ...target, files: target.files.map((file) => ({ ...file })) };
     });
-    if (removed) await removeImageFiles(removed.images);
+    if (removed) await removeFileFiles(removed.files);
     return { deleted: Boolean(removed) };
   }
 
@@ -1165,9 +1327,7 @@ function createHandler(store, ctx, settingsStore) {
           blockedDetail: message,
           blockedAt: nowIso(),
           lastError: message,
-          autoReplyAt: task.errorHandling === 'auto'
-            ? new Date(Date.now() + task.errorDelaySec * 1000).toISOString()
-            : null,
+          autoReplyAt: computeAutoReplyAt(task, Date.now()),
         };
       }
     }
@@ -1236,7 +1396,6 @@ function createHandler(store, ctx, settingsStore) {
         if (
           task.status === 'blocked'
           && task.blockReason === 'error'
-          && task.errorHandling === 'auto'
           && task.autoReplyAt
           && Date.parse(task.autoReplyAt) <= nowMs
         ) {
@@ -1305,7 +1464,7 @@ function createHandler(store, ctx, settingsStore) {
       case 'task.get': {
         const task = await store.get(cleanString(payload?.id, 120));
         if (!task) throw codeError('task-not-found', '任务不存在或已被删除');
-        return { ok: true, value: { task: { ...task, images: await readTaskImages(task.images) } } };
+        return { ok: true, value: { task: { ...task, files: await readTaskFiles(task.files) } } };
       }
       case 'task.save':
         return { ok: true, value: await saveTask(payload) };
@@ -1319,6 +1478,17 @@ function createHandler(store, ctx, settingsStore) {
         return { ok: true, value: await confirmTask(payload) };
       case 'task.delete':
         return { ok: true, value: await deleteTask(payload) };
+      case 'cron.inspect': {
+        const expression = cleanString(payload?.expression, 120).trim();
+        const checked = inspectCron(expression);
+        if (!checked.ok) {
+          return { ok: true, value: { ok: false, message: checked.message } };
+        }
+        return {
+          ok: true,
+          value: { ok: true, next: checked.next, nextIso: new Date(checked.next).toISOString() },
+        };
+      }
       default:
         return { ok: false, error: { code: 'unknown-endpoint', message: `Unknown endpoint: ${method}` } };
     }
@@ -1399,17 +1569,10 @@ export function apply(ctx) {
         task.blockedDetail = message;
         task.lastError = message;
         task.blockedAt = now;
-        task.autoReplyAt = task.errorHandling === 'auto'
-          ? new Date(Date.now() + task.errorDelaySec * 1000).toISOString()
-          : null;
+        task.autoReplyAt = computeAutoReplyAt(task);
         task.updatedAt = now;
-      } else if (
-        task.status === 'blocked'
-        && task.blockReason === 'error'
-        && task.errorHandling === 'auto'
-        && !task.autoReplyAt
-      ) {
-        task.autoReplyAt = new Date(Date.now() + task.errorDelaySec * 1000).toISOString();
+      } else if (task.status === 'blocked' && task.blockReason === 'error' && !task.autoReplyAt) {
+        task.autoReplyAt = computeAutoReplyAt(task);
         task.updatedAt = now;
       }
     }
