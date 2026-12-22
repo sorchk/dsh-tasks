@@ -115,6 +115,7 @@
       'field.description': '说明',
       'field.workspace': '工作区',
       'field.model': '模型',
+      'field.mode': '模式',
       'field.reasoning': '推理强度',
       'field.permission': '授权',
       'field.due': '截止日期',
@@ -126,6 +127,18 @@
       'field.errorHandling': '错误处理',
       'field.errorDelay': '自动回复延迟（秒）',
       'field.errorCron': 'cron 表达式（分 时 日 月 周）',
+      'preset.standard.name': '标准模式',
+      'preset.standard.description': '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
+      'preset.chat.name': '聊天模式',
+      'preset.chat.description': '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
+      'preset.ptc.name': 'PTC 模式',
+      'preset.ptc.description': '包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。',
+      'preset.minimal.name': '极简模式',
+      'preset.minimal.description': 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
+      'preset.cordis.name': '创造模式',
+      'preset.cordis.description': '用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。',
+      'mode.default': '不指定（默认标准模式）',
+      'mode.unavailable': '（模式不可用：{value}）',
       'execution.manual': '手动执行',
       'execution.schedule': '定时执行（仅一次）',
       'execution.dependency': '依赖触发',
@@ -217,6 +230,8 @@
       'settings.hint': '新建任务时会自动使用以下默认值。',
       'settings.model': '默认模型',
       'settings.modelNone': '不指定（跟随 DSH 当前默认）',
+      'settings.mode': '默认模式',
+      'settings.modeNone': '不指定（默认标准模式）',
       'settings.reasoning': '默认思考强度',
       'settings.reasoningNone': '不指定（跟随模型默认）',
       'settings.errorHandling': '默认错误处理方式',
@@ -229,6 +244,25 @@
       'settings.saveFailed': '设置保存失败：{message}',
       'settings.loadFailed': '设置加载失败：{message}',
       'board.empty': '暂无任务',
+      'import.action': '添加进行中会话',
+      'import.title': '添加进行中会话',
+      'import.hint': '勾选一个或多个运行中的会话，把它们作为任务加入待办列表。',
+      'import.loading': '正在加载会话…',
+      'import.empty': '没有可添加的进行中会话。',
+      'import.workspace': '工作区：{workspace}',
+      'import.statusRunning': '进行中',
+      'import.statusApproval': '等待授权',
+      'import.statusQuestion': '等待回答',
+      'import.reason.already-imported': '已关联任务',
+      'import.reason.workspace-not-found': '找不到工作区',
+      'import.submit': '添加所选会话',
+      'import.submitting': '添加中…',
+      'import.selected': '已选 {count} 个',
+      'import.loadFailed': '会话列表加载失败：{message}',
+      'import.failed': '添加会话失败：{message}',
+      'import.created': '已添加 {count} 个会话任务',
+      'import.createdSkipped': '已添加 {count} 个会话任务，跳过 {skipped} 个',
+      'import.noneCreated': '没有添加会话（跳过 {skipped} 个）',
     };
 
     const DICT_EN = {
@@ -269,6 +303,7 @@
       'field.description': 'Description',
       'field.workspace': 'Workspace',
       'field.model': 'Model',
+      'field.mode': 'Mode',
       'field.reasoning': 'Reasoning effort',
       'field.permission': 'Permissions',
       'field.due': 'Due date',
@@ -280,6 +315,18 @@
       'field.errorHandling': 'On error',
       'field.errorDelay': 'Auto-reply delay (seconds)',
       'field.errorCron': 'Cron expression (min hour dom month dow)',
+      'preset.standard.name': 'Standard mode',
+      'preset.standard.description': 'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+      'preset.chat.name': 'Chat mode',
+      'preset.chat.description': 'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
+      'preset.ptc.name': 'PTC mode',
+      'preset.ptc.description': 'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
+      'preset.minimal.name': 'Minimal mode',
+      'preset.minimal.description': 'The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.',
+      'preset.cordis.name': 'Creator mode',
+      'preset.cordis.description': 'Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.',
+      'mode.default': 'Unspecified (default: Standard mode)',
+      'mode.unavailable': '(mode unavailable: {value})',
       'execution.manual': 'Manual',
       'execution.schedule': 'Schedule (once)',
       'execution.dependency': 'Dependency trigger',
@@ -371,6 +418,8 @@
       'settings.hint': 'New tasks use these defaults.',
       'settings.model': 'Default model',
       'settings.modelNone': 'None (follow the current DSH default)',
+      'settings.mode': 'Default mode',
+      'settings.modeNone': 'Unspecified (default: Standard mode)',
       'settings.reasoning': 'Default reasoning effort',
       'settings.reasoningNone': 'None (follow the model default)',
       'settings.errorHandling': 'Default error handling',
@@ -383,6 +432,25 @@
       'settings.saveFailed': 'Could not save settings: {message}',
       'settings.loadFailed': 'Could not load settings: {message}',
       'board.empty': 'No tasks',
+      'import.action': 'Add running conversation',
+      'import.title': 'Add running conversation',
+      'import.hint': 'Select one or more running conversations to add them to your task list.',
+      'import.loading': 'Loading conversations…',
+      'import.empty': 'No running conversations to add.',
+      'import.workspace': 'Workspace: {workspace}',
+      'import.statusRunning': 'In progress',
+      'import.statusApproval': 'Waiting for approval',
+      'import.statusQuestion': 'Waiting for answer',
+      'import.reason.already-imported': 'Already linked to a task',
+      'import.reason.workspace-not-found': 'Workspace not found',
+      'import.submit': 'Add selected',
+      'import.submitting': 'Adding…',
+      'import.selected': '{count} selected',
+      'import.loadFailed': 'Could not load conversations: {message}',
+      'import.failed': 'Could not add conversations: {message}',
+      'import.created': 'Added {count} conversation tasks',
+      'import.createdSkipped': 'Added {count} conversation tasks; skipped {skipped}',
+      'import.noneCreated': 'No conversations added ({skipped} skipped)',
     };
 
     /* ----------------------------------------------------------------- css */
@@ -508,6 +576,17 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
 .dt-modal-body{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
 .dt-modal-foot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--dsw-alias-border-l2,#e8e9ee)}
 .dt-modal .dt-banner{margin:0}
+.dt-modal.dt-import-modal{width:min(520px,100%)}
+.dt-import-list{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto}
+.dt-import-row{display:flex;align-items:flex-start;gap:8px;border:1px solid var(--dsw-alias-border-l2,#e8e9ee);border-radius:8px;padding:8px 9px;cursor:pointer}
+.dt-import-row:hover:not(.disabled){border-color:var(--dsw-alias-border-l3,#c3c7d4)}
+.dt-import-row.disabled{opacity:.6;cursor:default}
+.dt-import-row input{margin:2px 0 0;flex:0 0 auto}
+.dt-import-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dt-import-title{font-size:13px;font-weight:600;word-break:break-word}
+.dt-import-meta{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8fa3);word-break:break-word}
+.dt-import-reason{font-size:11px;color:var(--dsw-alias-state-error-primary,#d9382b)}
+.dt-import-empty{font-size:12px;color:var(--dsw-alias-label-tertiary,#8b8fa3);padding:8px 0}
 @container (max-width: 820px){
   .dt-side{display:none}
   .dt-drawer{position:absolute;top:0;right:0;bottom:0;width:min(420px,100%);box-shadow:-8px 0 24px rgba(0,0,0,.12);z-index:5}
@@ -574,6 +653,42 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         }
         return result.value;
       };
+    }
+
+    function normalizePresetRows(list) {
+      const rows = Array.isArray(list) ? list : Array.isArray(list?.presets) ? list.presets : null;
+      if (!rows) return null;
+      return rows
+        .filter((preset) => preset && typeof preset.id === 'string' && preset.id && preset.broken === undefined)
+        .map((preset) => ({
+          id: preset.id,
+          ...(typeof preset.name === 'string' && preset.name ? { name: preset.name } : {}),
+          ...(typeof preset.description === 'string' && preset.description ? { description: preset.description } : {}),
+        }));
+    }
+
+    async function fetchAgentPresets(connection, rpc) {
+      // The Host's agent-preset service is projected to Clients through the
+      // Remote gateway, not through this plugin's own RPC endpoint. Prefer the
+      // same typed path DSH's built-in preset UI uses; keep the context.get
+      // roster only as a fallback for Hosts that expose it directly.
+      if (connection?.rpc?.call) {
+        try {
+          const result = await connection.rpc.call('/api', 'agentPresets/list', { args: {} });
+          if (result?.ok === true) {
+            const presets = normalizePresetRows(result.value);
+            if (presets) return presets;
+          }
+        } catch {
+          // Fall back to the roster carried by context.get.
+        }
+      }
+      try {
+        const value = await rpc('context.get');
+        return normalizePresetRows(value?.presets) ?? [];
+      } catch {
+        return [];
+      }
     }
 
     function pad2(value) {
@@ -662,6 +777,18 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       return permissionLabel(value, option?.name ?? value, t);
     }
 
+    const BUILT_IN_PRESET_IDS = new Set(['standard', 'chat', 'ptc', 'minimal', 'cordis']);
+
+    function presetText(preset, t) {
+      if (preset && preset.name === undefined && BUILT_IN_PRESET_IDS.has(preset.id)) {
+        return {
+          name: t(`preset.${preset.id}.name`),
+          description: t(`preset.${preset.id}.description`),
+        };
+      }
+      return { name: preset?.name ?? preset?.id ?? '', description: preset?.description ?? '' };
+    }
+
     function workspaceOf(context, id) {
       return (context?.workspaces ?? []).find((item) => item.id === id) ?? null;
     }
@@ -729,6 +856,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       return {
         defaultModel: null,
         defaultReasoningEffort: '',
+        defaultAgentPreset: '',
         defaultErrorHandling: 'manual',
         defaultErrorDelaySec: 60,
         defaultErrorCron: '',
@@ -836,6 +964,15 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
           title: modelLabel(task.model) + (task.model.reasoningEffort ? ` (${task.model.reasoningEffort})` : ''),
         }, modelInfo?.model?.name ?? modelLabel(task.model)));
       }
+      if (task.agentPreset) {
+        const preset = (context?.presets ?? []).find((item) => item.id === task.agentPreset);
+        const text = preset ? presetText(preset, t) : { name: task.agentPreset, description: '' };
+        chips.push(h('span', {
+          key: 'mode',
+          className: 'dt-chip',
+          title: text.description || text.name,
+        }, text.name));
+      }
       if (task.permissionPreset) {
         chips.push(h('span', { key: 'perm', className: 'dt-chip' }, permissionName(context, task.permissionPreset, t)));
       }
@@ -891,12 +1028,6 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             ? h('div', { className: 'dt-row-note' }, task.blockedDetail)
             : null),
         h('div', { className: 'dt-row-actions' },
-          task.status !== 'doing'
-            ? h('button', { type: 'button', className: 'dt-btn', disabled: busy, onClick: () => onEdit(task.id) }, t('edit'))
-            : null,
-          task.sessionId
-            ? h('button', { type: 'button', className: 'dt-btn', onClick: () => onOpenSession(task.sessionId) }, t('openSession'))
-            : null,
           task.status === 'todo'
             ? h('button', { type: 'button', className: 'dt-btn pri', disabled: busy, onClick: () => onStart(task.id) }, action === 'start' ? t('starting') : t('start'))
             : null,
@@ -911,10 +1042,16 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             : null,
           task.status === 'awaiting'
             ? h('button', { type: 'button', className: 'dt-btn pri', disabled: busy, onClick: () => onConfirm(task.id) }, action === 'confirm' ? t('confirming') : t('confirm'))
-            : null));
+            : null,
+          h('button', {
+            type: 'button',
+            className: 'dt-btn',
+            disabled: !task.sessionId,
+            onClick: () => { if (task.sessionId) onOpenSession(task.sessionId); },
+          }, t('openSession'))));
     }
 
-    function TaskCard({ task, tasks, t, context, action, onStart, onStop, onResume, onConfirm, onEdit }) {
+    function TaskCard({ task, tasks, t, context, action, onStart, onStop, onResume, onConfirm, onEdit, onOpenSession }) {
       const today = todayStr();
       const busy = action !== undefined;
       const chips = taskChips(task, tasks, t, context, today);
@@ -964,9 +1101,9 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       actions.push(h('button', {
         type: 'button',
         className: 'dt-btn',
-        disabled: busy,
-        onClick: (event) => { stop(event); onEdit(task.id); },
-      }, t('edit')));
+        disabled: !task.sessionId,
+        onClick: (event) => { stop(event); if (task.sessionId) onOpenSession(task.sessionId); },
+      }, t('openSession')));
 
       return h('article', {
         className: 'dt-card',
@@ -999,6 +1136,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         workspaceId: '',
         modelKey: encodeModel(defaults.defaultModel),
         reasoningEffort: defaults.defaultReasoningEffort ?? '',
+        agentPreset: defaults.defaultAgentPreset ?? '',
         permissionPreset: '',
         due: '',
         priority: 'normal',
@@ -1048,6 +1186,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             workspaceId: task.workspaceId ?? '',
             modelKey: encodeModel(task.model),
             reasoningEffort: task.model?.reasoningEffort ?? '',
+            agentPreset: task.agentPreset ?? '',
             permissionPreset: task.permissionPreset ?? '',
             due: task.due ?? '',
             priority: task.priority ?? 'normal',
@@ -1087,6 +1226,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
           ...current,
           modelKey: encodeModel(settings.defaultModel),
           reasoningEffort: settings.defaultReasoningEffort ?? '',
+          agentPreset: settings.defaultAgentPreset ?? '',
           errorHandling: ERROR_HANDLING.includes(settings.defaultErrorHandling) ? settings.defaultErrorHandling : 'manual',
           errorDelaySec: String(settings.defaultErrorDelaySec ?? 60),
           errorCron: settings.defaultErrorCron ?? '',
@@ -1256,6 +1396,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             model: model
               ? { ...model, ...(current.reasoningEffort ? { reasoningEffort: current.reasoningEffort } : {}) }
               : null,
+            agentPreset: current.agentPreset || null,
             permissionPreset: current.permissionPreset || null,
             due: current.due || null,
             priority: current.priority,
@@ -1312,6 +1453,10 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const workspaceKnown = !form.workspaceId || Boolean(selectedWorkspace);
       const modelMissing = Boolean(selectedModel) && !foundModel;
       const permissionKnown = !form.permissionPreset || permissions.some((option) => option.value === form.permissionPreset);
+      const presets = context?.presets ?? [];
+      const selectedPreset = presets.find((item) => item.id === form.agentPreset) ?? null;
+      const presetKnown = !form.agentPreset || Boolean(selectedPreset);
+      const presetDescription = selectedPreset ? presetText(selectedPreset, t).description : '';
       const disabled = busy || deleting;
       // A running or blocked task only accepts the error handling fields; a
       // finished or awaiting-confirmation task accepts nothing at all.
@@ -1429,6 +1574,19 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 workspaces.map((workspace) => h('option', { key: workspace.id, value: workspace.id },
                   workspace.title || workspace.path)),
                 !workspaceKnown ? h('option', { value: form.workspaceId }, t('workspaceMissingOption')) : null)),
+            h(Field, { label: t('field.mode'), hint: presetDescription },
+              h('select', {
+                className: 'dt-select',
+                value: form.agentPreset,
+                disabled: fieldDisabled,
+                onChange: (event) => update({ agentPreset: event.target.value }),
+              },
+                h('option', { value: '' }, t('mode.default')),
+                presets.map((preset) => {
+                  const text = presetText(preset, t);
+                  return h('option', { key: preset.id, value: preset.id, title: text.description }, text.name);
+                }),
+                !presetKnown ? h('option', { value: form.agentPreset }, t('mode.unavailable', { value: form.agentPreset })) : null)),
             h('div', { className: 'dt-field-row' },
               h(Field, { label: t('field.model') },
                 h('select', {
@@ -1606,6 +1764,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const [form, setForm] = React.useState(() => ({
         modelKey: encodeModel(defaults.defaultModel),
         reasoningEffort: defaults.defaultReasoningEffort ?? '',
+        agentPreset: defaults.defaultAgentPreset ?? '',
         errorHandling: ERROR_HANDLING.includes(defaults.defaultErrorHandling) ? defaults.defaultErrorHandling : 'manual',
         errorDelaySec: String(defaults.defaultErrorDelaySec ?? 60),
         errorCron: defaults.defaultErrorCron ?? '',
@@ -1653,6 +1812,10 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const efforts = foundModel?.model?.reasoning?.efforts ?? [];
       const defaultEffort = foundModel?.model?.reasoning?.defaultEffort ?? '';
       const effortName = (id) => (efforts.find((effort) => effort.id === id)?.name ?? id);
+      const presets = context?.presets ?? [];
+      const selectedPreset = presets.find((item) => item.id === form.agentPreset) ?? null;
+      const presetKnown = !form.agentPreset || Boolean(selectedPreset);
+      const presetDescription = selectedPreset ? presetText(selectedPreset, t).description : '';
 
       const save = async () => {
         if (busy) return;
@@ -1675,6 +1838,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             settings: {
               defaultModel: model ? { provider: model.provider, model: model.model } : null,
               defaultReasoningEffort: model ? (form.reasoningEffort ?? '') : '',
+              defaultAgentPreset: form.agentPreset || '',
               defaultErrorHandling: form.errorHandling,
               defaultErrorDelaySec: Number.isFinite(parsedDelay)
                 ? Math.min(86400, Math.max(1, parsedDelay))
@@ -1706,6 +1870,19 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 key: model.id,
                 value: encodeModel({ provider: group.id, model: model.id }),
               }, model.name ?? model.id)))))),
+        h(Field, { label: t('settings.mode'), hint: presetDescription },
+          h('select', {
+            className: 'dt-select',
+            value: form.agentPreset,
+            disabled: busy,
+            onChange: (event) => update({ agentPreset: event.target.value }),
+          },
+            h('option', { value: '' }, t('settings.modeNone')),
+            presets.map((preset) => {
+              const text = presetText(preset, t);
+              return h('option', { key: preset.id, value: preset.id, title: text.description }, text.name);
+            }),
+            !presetKnown ? h('option', { value: form.agentPreset }, t('mode.unavailable', { value: form.agentPreset })) : null)),
         efforts.length
           ? h(Field, { label: t('settings.reasoning') },
             h('select', {
@@ -1802,13 +1979,167 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             h('button', { type: 'button', className: 'dt-btn', onClick: onClose, disabled: busy }, t('cancel')))));
     }
 
+    function ImportSessionDialog({ t, rpc, onClose, onImported }) {
+      const [sessions, setSessions] = React.useState([]);
+      const [loading, setLoading] = React.useState(true);
+      const [loadError, setLoadError] = React.useState(null);
+      const [error, setError] = React.useState(null);
+      const [busy, setBusy] = React.useState(false);
+      const [selected, setSelected] = React.useState(() => new Set());
+      const aliveRef = React.useRef(true);
+
+      React.useEffect(() => {
+        aliveRef.current = true;
+        return () => { aliveRef.current = false; };
+      }, []);
+
+      const load = React.useCallback(async () => {
+        setLoading(true);
+        setLoadError(null);
+        try {
+          const value = await rpc('session.listRunning');
+          if (!aliveRef.current) return;
+          const rows = Array.isArray(value?.sessions) ? value.sessions : [];
+          setSessions(rows);
+          setSelected((current) => {
+            const next = new Set();
+            for (const sessionId of current) {
+              const row = rows.find((item) => item.sessionId === sessionId);
+              if (row && !row.disabledReason) next.add(sessionId);
+            }
+            return next;
+          });
+        } catch (cause) {
+          if (aliveRef.current) setLoadError(cause?.message ?? String(cause));
+        } finally {
+          if (aliveRef.current) setLoading(false);
+        }
+      }, [rpc]);
+
+      React.useEffect(() => {
+        void load();
+      }, [load]);
+
+      React.useEffect(() => {
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape' && !busy) onClose();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+      }, [busy, onClose]);
+
+      const toggle = (sessionId) => {
+        setSelected((current) => {
+          const next = new Set(current);
+          if (next.has(sessionId)) next.delete(sessionId);
+          else next.add(sessionId);
+          return next;
+        });
+      };
+
+      const submit = async () => {
+        if (busy || selected.size === 0) return;
+        setBusy(true);
+        setError(null);
+        try {
+          const value = await rpc('session.import', { sessionIds: [...selected] });
+          onImported(value ?? { created: [], skipped: [] });
+        } catch (cause) {
+          if (aliveRef.current) {
+            setError(t('import.failed', { message: cause?.message ?? String(cause) }));
+            setBusy(false);
+          }
+        }
+      };
+
+      const statusText = (row) => {
+        if (row.pending === 'approval') return t('import.statusApproval');
+        if (row.pending === 'question') return t('import.statusQuestion');
+        return t('import.statusRunning');
+      };
+      const reasonText = (reason) => {
+        if (reason === 'already-imported') return t('import.reason.already-imported');
+        if (reason === 'workspace-not-found') return t('import.reason.workspace-not-found');
+        return String(reason ?? '');
+      };
+
+      const body = h(React.Fragment, null,
+        error ? h('div', { className: 'dt-banner error', role: 'alert' }, error) : null,
+        loadError
+          ? h('div', { className: 'dt-banner error', role: 'alert' }, t('import.loadFailed', { message: loadError }))
+          : null,
+        h('p', { className: 'dt-field-hint', style: { margin: '0' } }, t('import.hint')),
+        loading
+          ? h('div', { className: 'dt-import-empty' }, t('import.loading'))
+          : (!loadError && sessions.length === 0
+            ? h('div', { className: 'dt-import-empty' }, t('import.empty'))
+            : h('div', { className: 'dt-import-list' },
+              sessions.map((row) => {
+                const disabled = Boolean(row.disabledReason);
+                const workspace = row.workspaceName || row.cwd || '—';
+                return h('label', {
+                  key: row.sessionId,
+                  className: `dt-import-row${disabled ? ' disabled' : ''}`,
+                },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: selected.has(row.sessionId),
+                    disabled: busy || disabled,
+                    onChange: () => toggle(row.sessionId),
+                  }),
+                  h('span', { className: 'dt-import-main' },
+                    h('span', { className: 'dt-import-title' }, row.title || row.sessionId),
+                    h('span', { className: 'dt-import-meta' },
+                      `${t('import.workspace', { workspace })} · ${statusText(row)}`),
+                    disabled
+                      ? h('span', { className: 'dt-import-reason' }, reasonText(row.disabledReason))
+                      : null));
+              }))));
+
+      return h('div', {
+        className: 'dt-modal-mask',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('import.title'),
+        onClick: (event) => {
+          if (event.target === event.currentTarget && !busy) onClose();
+        },
+      },
+        h('div', { className: 'dt-modal dt-import-modal' },
+          h('header', { className: 'dt-modal-head' },
+            h('h3', { className: 'dt-modal-title' }, t('import.title')),
+            h('button', {
+              type: 'button',
+              className: 'dt-btn ghost',
+              onClick: () => { void load(); },
+              disabled: busy || loading,
+            }, t('refresh')),
+            h('button', {
+              type: 'button',
+              className: 'dt-btn ghost',
+              onClick: onClose,
+              disabled: busy,
+            }, t('close'))),
+          h('div', { className: 'dt-modal-body' }, body),
+          h('footer', { className: 'dt-modal-foot' },
+            h('button', {
+              type: 'button',
+              className: 'dt-btn pri',
+              onClick: () => { void submit(); },
+              disabled: busy || loading || selected.size === 0,
+            }, busy ? t('import.submitting') : t('import.submit')),
+            h('span', { className: 'dt-field-hint' }, t('import.selected', { count: selected.size })),
+            h('span', { className: 'dt-foot-spacer' }),
+            h('button', { type: 'button', className: 'dt-btn', onClick: onClose, disabled: busy }, t('cancel')))));
+    }
+
     function TaskPage({ connection, t, openSession }) {
       ensureStyle();
       const rpc = React.useMemo(() => createClient(connection), [connection]);
       const [tasks, setTasks] = React.useState([]);
       const [loaded, setLoaded] = React.useState(false);
       const [loadError, setLoadError] = React.useState(null);
-      const [context, setContext] = React.useState({ workspaces: [], models: { groups: [], failures: [] }, permissions: { options: [], defaultPreset: '' } });
+      const [context, setContext] = React.useState({ workspaces: [], models: { groups: [], failures: [] }, permissions: { options: [], defaultPreset: '' }, presets: [] });
       const [contextLoaded, setContextLoaded] = React.useState(false);
       const [contextLoading, setContextLoading] = React.useState(false);
       const [contextError, setContextError] = React.useState(null);
@@ -1817,6 +2148,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const [drawer, setDrawer] = React.useState(null);
       const [settings, setSettings] = React.useState(emptySettings);
       const [settingsOpen, setSettingsOpen] = React.useState(false);
+      const [importOpen, setImportOpen] = React.useState(false);
       const [mode, setMode] = React.useState(() => readStoredView());
       const [pending, setPending] = React.useState({});
       const [banner, setBanner] = React.useState(null);
@@ -1842,9 +2174,12 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const loadContext = React.useCallback(async () => {
         setContextLoading(true);
         try {
-          const value = await rpc('context.get');
+          const [value, presets] = await Promise.all([
+            rpc('context.get'),
+            fetchAgentPresets(connection, rpc),
+          ]);
           if (!aliveRef.current) return;
-          if (value) setContext(value);
+          if (value) setContext({ ...value, presets });
           setContextLoaded(true);
           setContextError(null);
         } catch (cause) {
@@ -1932,6 +2267,16 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const onDeleted = () => {
         setDrawer(null);
         notify('ok', t('toast.deleted'));
+        void refresh();
+      };
+
+      const onImported = (result) => {
+        const created = Array.isArray(result?.created) ? result.created.length : 0;
+        const skipped = Array.isArray(result?.skipped) ? result.skipped.length : 0;
+        setImportOpen(false);
+        if (created > 0 && skipped > 0) notify('ok', t('import.createdSkipped', { count: created, skipped }));
+        else if (created > 0) notify('ok', t('import.created', { count: created }));
+        else notify('ok', t('import.noneCreated', { skipped }));
         void refresh();
       };
 
@@ -2025,6 +2370,11 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                   className: `dt-tab${view === key ? ' on' : ''}`,
                   onClick: () => setView(key),
                 }, t(`view.${key}`)))),
+            h('button', {
+              type: 'button',
+              className: 'dt-btn',
+              onClick: () => setImportOpen(true),
+            }, t('import.action')),
             h('button', { type: 'button', className: 'dt-btn pri', onClick: openCreate }, t('newTask')),
             h('button', {
               type: 'button',
@@ -2074,6 +2424,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                         onResume: resumeTask,
                         onConfirm: confirmTask,
                         onEdit: openEdit,
+                        onOpenSession: handleOpenSession,
                       }))
                       : h('div', { className: 'dt-kempty' }, t('board.empty'))));
               }))
@@ -2112,6 +2463,14 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             onClose: closeDrawer,
             onSaved,
             onDeleted,
+          })
+          : null,
+        importOpen
+          ? h(ImportSessionDialog, {
+            t,
+            rpc,
+            onClose: () => setImportOpen(false),
+            onImported,
           })
           : null,
         settingsOpen

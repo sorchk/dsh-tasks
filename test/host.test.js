@@ -1,7 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computeAutoReplyAt, editScope, validateIncomingFiles } from '../index.js';
+import { computeAutoReplyAt, editScope, validateIncomingFiles, apply } from '../index.js';
+
+// Isolate each test's on-disk store from the real DSH home.
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+let testHome;
+let originalDshHome;
+
+test.before(async () => {
+  testHome = await mkdtemp(join(tmpdir(), 'dsh-tasks-test-'));
+  originalDshHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = testHome;
+});
+
+test.after(async () => {
+  if (originalDshHome === undefined) delete process.env.DSH_HOME;
+  else process.env.DSH_HOME = originalDshHome;
+  await rm(testHome, { recursive: true, force: true });
+});
 
 test('editScope follows the status matrix', () => {
   assert.equal(editScope({ status: 'todo' }), 'all');
@@ -80,4 +100,88 @@ test('validateIncomingFiles rejects malformed base64', () => {
     () => validateIncomingFiles([{ name: 'x.bin', mediaType: 'application/octet-stream', data: 'not base64!!' }]),
     (error) => error.code === 'file-invalid',
   );
+});
+
+function createRpcContext(services = {}) {
+  let handler;
+  const registrations = [];
+  const ctx = {
+    get(name) { return services[name]; },
+    effect() { return () => {}; },
+    inject(names, install) { install({ connection: ctx.connection }); },
+    on() { return () => {}; },
+    logger() { return { warn() {} }; },
+    connection: {
+      fetch: {
+        register(route) {
+          registrations.push(route);
+          return () => {};
+        },
+      },
+    },
+  };
+  apply(ctx);
+  return {
+    async call(method, payload) {
+      assert.equal(registrations.length, 1);
+      const response = await registrations[0].fetch(new Request('http://localhost/api/dsh-tasks/tasks', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'test', method: 'dsh-tasks/tasks', payload: { method, payload } }),
+      }));
+      const json = await response.json();
+      return json.result?.value ?? json.result ?? json;
+    },
+  };
+}
+
+test('context.get exposes agent preset ids from a roster-shaped list', async () => {
+  const rpc = createRpcContext({
+    agentPresets: {
+      async list() {
+        return { presets: [
+          { id: 'standard', name: '标准' },
+          { id: 'broken', broken: 'unavailable' },
+        ] };
+      },
+    },
+  });
+  const result = await rpc.call('context.get');
+  assert.deepEqual(result.presets, [{ id: 'standard', name: '标准' }]);
+});
+
+// --- Standard mode defaults (m01832)
+
+test('settings.get defaults unspecified agent preset to standard', async () => {
+  const rpc = createRpcContext({
+    agentPresets: {
+      async list() {
+        return { presets: [{ id: 'standard', name: '标准' }] };
+      },
+    },
+  });
+  const result = await rpc.call('settings.get');
+  assert.equal(result.settings.defaultAgentPreset, 'standard');
+});
+
+test('task.save stores standard when agent preset is unspecified', async () => {
+  const rpc = createRpcContext({
+    agentPresets: {
+      async list() {
+        return { presets: [{ id: 'standard', name: '标准' }] };
+      },
+    },
+    workspaceRegistry: {
+      get() { return { id: 'ws1' }; },
+    },
+  });
+  const result = await rpc.call('task.save', {
+    task: {
+      title: 'test',
+      description: 'test',
+      workspaceId: 'ws1',
+      agentPreset: '',
+    },
+  });
+  assert.equal(result.task.agentPreset, 'standard');
 });

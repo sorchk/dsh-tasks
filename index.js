@@ -9,7 +9,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { inspectCron, nextCronTime } from './cron.js';
 
 export const name = 'dsh-tasks';
@@ -32,6 +32,7 @@ const DEFAULT_ERROR_DELAY_SEC = 60;
 const MAX_ERROR_CRON = 120;
 const DEFAULT_VIEW = 'list';
 const VIEW_MODES = ['list', 'board'];
+const DEFAULT_AGENT_PRESET = 'standard';
 const AUTO_REPLY_TEXT = '继续';
 const TICK_MS = 1000;
 
@@ -165,6 +166,10 @@ function normalizeModel(input) {
   };
 }
 
+function normalizeAgentPreset(input) {
+  return typeof input === 'string' && input.trim() ? cleanString(input, 120).trim() : null;
+}
+
 function normalizeStoredFile(input) {
   if (!isRecord(input)) return null;
   const id = cleanString(input.id, 120).trim();
@@ -188,6 +193,7 @@ function normalizeTask(input) {
     description: cleanString(input.description, MAX_DESCRIPTION),
     workspaceId: cleanString(input.workspaceId, 200).trim(),
     model: normalizeModel(input.model),
+    agentPreset: normalizeAgentPreset(input.agentPreset),
     permissionPreset: typeof input.permissionPreset === 'string' && input.permissionPreset.trim()
       ? cleanString(input.permissionPreset, 120).trim()
       : null,
@@ -215,6 +221,7 @@ function normalizeTask(input) {
     autoReplyAt: validIso(input.autoReplyAt),
     files,
     sessionId: typeof input.sessionId === 'string' && input.sessionId ? input.sessionId : null,
+    importedSession: input.importedSession === true,
     lastError: typeof input.lastError === 'string' && input.lastError ? cleanString(input.lastError, 2000) : null,
     createdAt: typeof input.createdAt === 'string' ? input.createdAt : now,
     updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt : now,
@@ -364,6 +371,7 @@ function defaultSettings() {
   return {
     defaultModel: null,
     defaultReasoningEffort: '',
+    defaultAgentPreset: DEFAULT_AGENT_PRESET,
     defaultErrorHandling: 'manual',
     defaultErrorDelaySec: DEFAULT_ERROR_DELAY_SEC,
     defaultErrorCron: '',
@@ -376,6 +384,7 @@ function normalizeSettings(input) {
   return {
     defaultModel: model ? { provider: model.provider, model: model.model } : null,
     defaultReasoningEffort: cleanString(input?.defaultReasoningEffort, 100).trim(),
+    defaultAgentPreset: normalizeAgentPreset(input?.defaultAgentPreset) ?? DEFAULT_AGENT_PRESET,
     defaultErrorHandling: validErrorHandling(input?.defaultErrorHandling),
     defaultErrorDelaySec: validErrorDelay(input?.defaultErrorDelaySec, DEFAULT_ERROR_DELAY_SEC),
     defaultErrorCron: validErrorCron(input?.defaultErrorCron),
@@ -879,6 +888,38 @@ function createHandler(store, ctx, settingsStore) {
     return store.list();
   }
 
+  async function availableAgentPresets() {
+    const registry = ctx.get?.('agentPresets');
+    if (!registry?.list) return null;
+    // The Host service's list() returns an array; the remote/client projection
+    // exposes the same roster as `{ presets: [...] }`. Accept both shapes.
+    const list = await registry.list();
+    const rows = Array.isArray(list) ? list : Array.isArray(list?.presets) ? list.presets : null;
+    if (!rows) return null;
+    return rows
+      .filter((preset) => preset && typeof preset.id === 'string' && preset.id && preset.broken === undefined)
+      .map((preset) => ({
+        id: preset.id,
+        ...(typeof preset.name === 'string' && preset.name ? { name: preset.name } : {}),
+        ...(typeof preset.description === 'string' && preset.description ? { description: preset.description } : {}),
+      }));
+  }
+
+  async function assertAgentPresetAvailable(id) {
+    if (!id) return;
+    let presets;
+    try {
+      presets = await availableAgentPresets();
+    } catch (error) {
+      logger?.warn?.(`[dsh-tasks] agent preset list failed: ${String(error?.message ?? error)}`);
+      return;
+    }
+    if (presets === null) return;
+    if (!presets.some((preset) => preset.id === id)) {
+      throw codeError('agent-preset-unavailable', `所选模式不可用：${id}`);
+    }
+  }
+
   async function contextGet() {
     const workspaces = [];
     const workspaceRegistry = ctx.get?.('workspaceRegistry');
@@ -909,7 +950,208 @@ function createHandler(store, ctx, settingsStore) {
         logger?.warn?.(`[dsh-tasks] permission catalog failed: ${String(error)}`);
       }
     }
-    return { workspaces, models, permissions, limits: { maxFiles: MAX_FILES, maxFileBytes: MAX_FILE_BYTES } };
+    let presets = [];
+    try {
+      presets = (await availableAgentPresets()) ?? [];
+    } catch (error) {
+      logger?.warn?.(`[dsh-tasks] agent preset list failed: ${String(error?.message ?? error)}`);
+    }
+    return { workspaces, models, permissions, presets, limits: { maxFiles: MAX_FILES, maxFileBytes: MAX_FILE_BYTES } };
+  }
+
+  function isOrdinarySession(summary) {
+    return isRecord(summary)
+      && typeof summary.sessionId === 'string'
+      && summary.sessionId.length > 0
+      && !summary.parentSessionId
+      && !summary.origin
+      && summary.blank !== true;
+  }
+
+  function pendingSessionKind(pendingInput) {
+    const values = Array.isArray(pendingInput) ? pendingInput : [];
+    if (values.includes('approval')) return 'approval';
+    if (values.includes('question')) return 'question';
+    return null;
+  }
+
+  function importedTitle(summary, workspace, cwd) {
+    const projected = summary?.projections?.values?.title;
+    if (typeof projected === 'string' && projected.trim()) {
+      return cleanString(projected, MAX_TITLE).trim();
+    }
+    const directory = typeof cwd === 'string' && cwd ? basename(cwd) : '';
+    if (directory) return cleanString(directory, MAX_TITLE);
+    if (typeof workspace?.path === 'string' && workspace.path) {
+      const workspaceDirectory = basename(workspace.path);
+      if (workspaceDirectory) return cleanString(workspaceDirectory, MAX_TITLE);
+    }
+    return '未命名会话';
+  }
+
+  async function loadImportContext() {
+    const sessionController = requireService(ctx, 'sessionController');
+    const workspaceRegistry = requireService(ctx, 'workspaceRegistry');
+    const listed = await sessionController.list({});
+    const items = Array.isArray(listed) ? listed : (Array.isArray(listed?.items) ? listed.items : []);
+    const archived = new Set(
+      Array.isArray(workspaceRegistry.archivedSessionIds) ? workspaceRegistry.archivedSessionIds : [],
+    );
+    const tasks = await tasksById();
+    const bySession = new Map();
+    for (const task of tasks) {
+      if (task.sessionId && !bySession.has(task.sessionId)) bySession.set(task.sessionId, task);
+    }
+    return { sessionController, workspaceRegistry, items, archived, bySession };
+  }
+
+  async function sessionWorkspace(workspaceRegistry, cwd) {
+    if (typeof cwd !== 'string' || !cwd) return null;
+    try {
+      return (await workspaceRegistry.resolveByPath(cwd)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function listRunningSessions() {
+    const context = await loadImportContext();
+    const sessions = [];
+    for (const summary of context.items) {
+      if (!isOrdinarySession(summary) || context.archived.has(summary.sessionId)) continue;
+      if (summary.running !== true) continue;
+      let state;
+      try {
+        state = await context.sessionController.state({ sessionId: summary.sessionId });
+      } catch {
+        continue;
+      }
+      if (state?.running !== true) continue;
+      const cwd = typeof summary.cwd === 'string' && summary.cwd ? summary.cwd : null;
+      const workspace = await sessionWorkspace(context.workspaceRegistry, cwd);
+      const existing = context.bySession.get(summary.sessionId) ?? null;
+      const disabledReason = existing ? 'already-imported' : workspace ? null : 'workspace-not-found';
+      sessions.push({
+        sessionId: summary.sessionId,
+        title: importedTitle(summary, workspace, cwd),
+        workspaceId: workspace?.id ?? null,
+        workspaceName: workspace?.title ?? null,
+        cwd,
+        pending: pendingSessionKind(state?.pendingInput),
+        existingTaskId: existing?.id ?? null,
+        disabledReason,
+      });
+    }
+    return sessions;
+  }
+
+  async function importSessions(payload) {
+    if (!Array.isArray(payload?.sessionIds)) throw codeError('bad-request', '无效的会话列表');
+    const rawIds = payload.sessionIds;
+    if (rawIds.length === 0) return { created: [], skipped: [] };
+
+    const context = await loadImportContext();
+    const summaries = new Map();
+    for (const summary of context.items) {
+      if (isRecord(summary) && typeof summary.sessionId === 'string') {
+        summaries.set(summary.sessionId, summary);
+      }
+    }
+    const settings = await settingsStore.get();
+    const errorFields = validErrorFields({}, null, settings, true);
+    const created = [];
+    const skipped = [];
+
+    for (const rawId of rawIds) {
+      const sessionId = cleanString(rawId, 200).trim();
+      if (!sessionId) {
+        skipped.push({ sessionId: cleanString(rawId, 200), reason: 'not-found' });
+        continue;
+      }
+      const summary = summaries.get(sessionId);
+      if (!summary) {
+        skipped.push({ sessionId, reason: 'not-found' });
+        continue;
+      }
+      if (!isOrdinarySession(summary)) {
+        skipped.push({ sessionId, reason: 'not-eligible' });
+        continue;
+      }
+      if (context.archived.has(sessionId)) {
+        skipped.push({ sessionId, reason: 'archived' });
+        continue;
+      }
+      if (summary.running !== true) {
+        skipped.push({ sessionId, reason: 'not-running' });
+        continue;
+      }
+      if (context.bySession.has(sessionId)) {
+        skipped.push({ sessionId, reason: 'already-imported' });
+        continue;
+      }
+
+      let state;
+      try {
+        state = await context.sessionController.state({ sessionId });
+      } catch {
+        skipped.push({ sessionId, reason: 'not-running' });
+        continue;
+      }
+      if (state?.running !== true) {
+        skipped.push({ sessionId, reason: 'not-running' });
+        continue;
+      }
+
+      const cwd = typeof summary.cwd === 'string' && summary.cwd ? summary.cwd : null;
+      const workspace = await sessionWorkspace(context.workspaceRegistry, cwd);
+      if (!workspace) {
+        skipped.push({ sessionId, reason: 'workspace-not-found' });
+        continue;
+      }
+
+      const now = nowIso();
+      const pending = pendingSessionKind(state.pendingInput);
+      const title = importedTitle(summary, workspace, cwd);
+      const fields = {
+        title,
+        description: '',
+        workspaceId: workspace.id,
+        model: null,
+        agentPreset: null,
+        permissionPreset: null,
+        status: pending ? 'blocked' : 'doing',
+        due: null,
+        priority: 'normal',
+        executionMode: 'manual',
+        ...errorFields,
+        blockReason: pending,
+        blockedDetail: pending === 'approval' ? '等待授权' : pending === 'question' ? '等待回答' : null,
+        blockedAt: pending ? now : null,
+        autoReplyAt: null,
+        files: [],
+        sessionId,
+        importedSession: true,
+        lastError: null,
+        startedAt: now,
+        awaitingAt: null,
+        confirmedAt: null,
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const outcome = await store.mutate((data) => {
+        if (data.tasks.some((task) => task.sessionId === sessionId)) {
+          return { created: false, reason: 'already-imported' };
+        }
+        const task = normalizeTask(fields);
+        data.tasks.push(task);
+        return { created: true, task: summarize(task) };
+      });
+      if (outcome.created) created.push(outcome.task);
+      else skipped.push({ sessionId, reason: outcome.reason });
+    }
+
+    return { created, skipped };
   }
 
   async function saveTask(payload) {
@@ -967,11 +1209,21 @@ function createHandler(store, ctx, settingsStore) {
     const model = hasModel
       ? normalizeModel(input.model)
       : (isNew ? defaultModelFor(settings) : (existing?.model ?? null));
+    const hasAgentPreset = Object.prototype.hasOwnProperty.call(input, 'agentPreset');
+    const agentPreset = hasAgentPreset
+      ? (normalizeAgentPreset(input.agentPreset) ?? DEFAULT_AGENT_PRESET)
+      : (isNew
+          ? (normalizeAgentPreset(settings.defaultAgentPreset) ?? DEFAULT_AGENT_PRESET)
+          : (existing?.agentPreset ?? DEFAULT_AGENT_PRESET));
+    if (isNew || !existing || agentPreset !== existing.agentPreset) {
+      await assertAgentPresetAvailable(agentPreset);
+    }
     const fields = {
       title,
       description: cleanString(input.description, MAX_DESCRIPTION),
       workspaceId,
       model,
+      agentPreset,
       permissionPreset: typeof input.permissionPreset === 'string' && input.permissionPreset.trim()
         ? cleanString(input.permissionPreset, 120).trim()
         : null,
@@ -1030,7 +1282,11 @@ function createHandler(store, ctx, settingsStore) {
     starting.add(id);
     let sessionId = null;
     try {
-      const created = await sessionController.create({ workspaceId: task.workspaceId });
+      await assertAgentPresetAvailable(task.agentPreset);
+      const created = await sessionController.create({
+        workspaceId: task.workspaceId,
+        ...(task.agentPreset ? { agentPreset: task.agentPreset } : {}),
+      });
       sessionId = created.sessionId;
       const claimed = await store.mutate((data) => {
         const target = data.tasks.find((item) => item.id === id);
@@ -1458,6 +1714,8 @@ function createHandler(store, ctx, settingsStore) {
       }
       case 'settings.save': {
         const input = isRecord(payload?.settings) ? payload.settings : payload;
+        const candidate = normalizeSettings(input);
+        await assertAgentPresetAvailable(candidate.defaultAgentPreset);
         const saved = await settingsStore.save(input);
         return { ok: true, value: { settings: saved } };
       }
@@ -1478,6 +1736,11 @@ function createHandler(store, ctx, settingsStore) {
         return { ok: true, value: await confirmTask(payload) };
       case 'task.delete':
         return { ok: true, value: await deleteTask(payload) };
+      case 'session.listRunning': {
+        return { ok: true, value: { sessions: await listRunningSessions() } };
+      }
+      case 'session.import':
+        return { ok: true, value: await importSessions(payload) };
       case 'cron.inspect': {
         const expression = cleanString(payload?.expression, 120).trim();
         const checked = inspectCron(expression);
@@ -1559,6 +1822,17 @@ export function apply(ctx) {
       const live = task.sessionId && agents?.get?.(task.sessionId);
       if (task.status === 'doing') {
         if (live) continue;
+        if (task.importedSession) {
+          const message = '上次执行被 DSH 重启中断，可继续或重新开始。';
+          task.status = 'blocked';
+          task.blockReason = 'error';
+          task.blockedDetail = message;
+          task.lastError = message;
+          task.blockedAt = now;
+          task.autoReplyAt = computeAutoReplyAt(task);
+          task.updatedAt = now;
+          continue;
+        }
         task.status = 'todo';
         task.lastError = '上次执行被 DSH 重启中断，可重新开始。';
         task.updatedAt = now;
