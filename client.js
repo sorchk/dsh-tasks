@@ -7,8 +7,19 @@
  * (index.js) behind the `dsh-tasks/tasks` RPC endpoint.
  */
 
+/**
+ * 模块 id 必须与宿主下发的 bundle id 一致，否则浏览器端会拒绝注册。
+ * 宿主按包名下发（/plugins/<package>/client.js），因此这里从实际加载路径推导，
+ * 这样即使 profile 里用的是旧包名（@local/dsh-tasks）也不会加载失败。
+ */
+const MODULE_ID = (() => {
+  const src = document.currentScript?.src ?? '';
+  const matched = /\/plugins\/(.+)\/client\.js/.exec(src);
+  return matched?.[1] ? decodeURIComponent(matched[1]) : 'dsh-tasks';
+})();
+
 window.__ModuleLoader__.load({
-  id: 'dsh-tasks',
+  id: MODULE_ID,
   factory: (require) => {
     const React = require('react');
     const h = React.createElement;
