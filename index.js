@@ -992,7 +992,8 @@ function createHandler(store, ctx, settingsStore) {
   async function loadImportContext() {
     const sessionController = requireService(ctx, 'sessionController');
     const workspaceRegistry = requireService(ctx, 'workspaceRegistry');
-    const listed = await sessionController.list({});
+    const signal = new AbortController().signal;
+    const listed = await sessionController.list({}, signal);
     const items = Array.isArray(listed) ? listed : (Array.isArray(listed?.items) ? listed.items : []);
     const archived = new Set(
       Array.isArray(workspaceRegistry.archivedSessionIds) ? workspaceRegistry.archivedSessionIds : [],
@@ -1002,7 +1003,7 @@ function createHandler(store, ctx, settingsStore) {
     for (const task of tasks) {
       if (task.sessionId && !bySession.has(task.sessionId)) bySession.set(task.sessionId, task);
     }
-    return { sessionController, workspaceRegistry, items, archived, bySession };
+    return { sessionController, workspaceRegistry, items, archived, bySession, signal };
   }
 
   async function sessionWorkspace(workspaceRegistry, cwd) {
@@ -1022,7 +1023,7 @@ function createHandler(store, ctx, settingsStore) {
       if (summary.running !== true) continue;
       let state;
       try {
-        state = await context.sessionController.state({ sessionId: summary.sessionId });
+        state = await context.sessionController.state({ sessionId: summary.sessionId }, context.signal);
       } catch {
         continue;
       }
@@ -1092,7 +1093,7 @@ function createHandler(store, ctx, settingsStore) {
 
       let state;
       try {
-        state = await context.sessionController.state({ sessionId });
+        state = await context.sessionController.state({ sessionId }, context.signal);
       } catch {
         skipped.push({ sessionId, reason: 'not-running' });
         continue;

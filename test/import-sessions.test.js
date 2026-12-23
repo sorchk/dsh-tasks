@@ -70,11 +70,13 @@ function makeServices({
     cancel: [],
   };
   const sessionController = {
-    async list() {
+    async list(_input, signal) {
+      signal?.throwIfAborted?.();
       calls.list += 1;
       return { items };
     },
-    async state(input) {
+    async state(input, signal) {
+      signal.throwIfAborted();
       calls.state.push(input?.sessionId);
       if (!(input?.sessionId in states)) throw new Error(`unknown session ${input?.sessionId}`);
       return states[input.sessionId];
