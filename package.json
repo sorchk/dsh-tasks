@@ -1,6 +1,6 @@
 {
   "name": "dsh-tasks",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "description": "Workspace-scoped todo tasks that start DeepSeek Harness conversations.",
   "license": "MIT",
