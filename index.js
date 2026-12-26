@@ -372,10 +372,12 @@ function defaultSettings() {
     defaultModel: null,
     defaultReasoningEffort: '',
     defaultAgentPreset: DEFAULT_AGENT_PRESET,
+    defaultPermissionPreset: '',
     defaultErrorHandling: 'manual',
     defaultErrorDelaySec: DEFAULT_ERROR_DELAY_SEC,
     defaultErrorCron: '',
     defaultView: DEFAULT_VIEW,
+    autoCollect: false,
   };
 }
 
@@ -385,10 +387,12 @@ function normalizeSettings(input) {
     defaultModel: model ? { provider: model.provider, model: model.model } : null,
     defaultReasoningEffort: cleanString(input?.defaultReasoningEffort, 100).trim(),
     defaultAgentPreset: normalizeAgentPreset(input?.defaultAgentPreset) ?? DEFAULT_AGENT_PRESET,
+    defaultPermissionPreset: cleanString(input?.defaultPermissionPreset, 120).trim(),
     defaultErrorHandling: validErrorHandling(input?.defaultErrorHandling),
     defaultErrorDelaySec: validErrorDelay(input?.defaultErrorDelaySec, DEFAULT_ERROR_DELAY_SEC),
     defaultErrorCron: validErrorCron(input?.defaultErrorCron),
     defaultView: VIEW_MODES.includes(input?.defaultView) ? input.defaultView : DEFAULT_VIEW,
+    autoCollect: input?.autoCollect === true,
   };
 }
 
@@ -771,6 +775,13 @@ function createHandler(store, ctx, settingsStore) {
   const states = new Map();
   const reconciling = new Set();
   const reconcilePending = new Set();
+  // Sessions created by startTask, which already have a task of their own.
+  const ownSessions = new Set();
+  // Sessions auto-collected as tasks; their task fields mirror the session.
+  const autoCollected = new Set();
+  const autoSyncPending = new Set();
+  let autoSyncTimer = null;
+  let ownCreating = 0;
   let questionSeq = 0;
   let disposed = false;
   let tickBusy = false;
@@ -920,6 +931,26 @@ function createHandler(store, ctx, settingsStore) {
     }
   }
 
+  function assertPermissionPresetAvailable(id) {
+    if (!id) return;
+    const service = ctx.get?.('permissionPresets');
+    if (!service?.catalog) return;
+    let catalog;
+    try {
+      catalog = service.catalog();
+    } catch (error) {
+      logger?.warn?.(`[dsh-tasks] permission catalog failed: ${String(error?.message ?? error)}`);
+      return;
+    }
+    const options = Array.isArray(catalog?.defaultOptions)
+      ? catalog.defaultOptions
+      : (Array.isArray(catalog?.options) ? catalog.options : null);
+    if (!options) return;
+    if (!options.some((option) => option?.value === id)) {
+      throw codeError('permission-unavailable', `所选授权方式不可用：${id}`);
+    }
+  }
+
   async function contextGet() {
     const workspaces = [];
     const workspaceRegistry = ctx.get?.('workspaceRegistry');
@@ -937,13 +968,16 @@ function createHandler(store, ctx, settingsStore) {
         models = { default: null, groups: [], failures: [{ id: 'model-controller', name: '模型目录', message: String(error?.message ?? error) }] };
       }
     }
-    let permissions = { options: [], defaultPreset: '' };
+    let permissions = { options: [], defaultOptions: [], defaultPreset: '' };
     const permissionPresets = ctx.get?.('permissionPresets');
     if (permissionPresets?.catalog) {
       try {
         const catalog = permissionPresets.catalog();
         permissions = {
           options: Array.isArray(catalog?.options) ? catalog.options : [],
+          defaultOptions: Array.isArray(catalog?.defaultOptions)
+            ? catalog.defaultOptions
+            : (Array.isArray(catalog?.options) ? catalog.options : []),
           defaultPreset: typeof catalog?.defaultPreset === 'string' ? catalog.defaultPreset : '',
         };
       } catch (error) {
@@ -1112,14 +1146,16 @@ function createHandler(store, ctx, settingsStore) {
 
       const now = nowIso();
       const pending = pendingSessionKind(state.pendingInput);
-      const title = importedTitle(summary, workspace, cwd);
+      const liveSession = ctx.get?.('sessions')?.get?.(sessionId);
+      const mirror = liveSession ? sessionMirrorFields(liveSession, liveSession.header) : null;
+      const title = mirror?.title || importedTitle(summary, workspace, cwd);
       const fields = {
         title,
-        description: '',
+        description: mirror?.description ?? '',
         workspaceId: workspace.id,
-        model: null,
-        agentPreset: null,
-        permissionPreset: null,
+        model: mirror?.model ?? null,
+        agentPreset: mirror?.agentPreset ?? null,
+        permissionPreset: mirror?.permissionPreset ?? null,
         status: pending ? 'blocked' : 'doing',
         due: null,
         priority: 'normal',
@@ -1148,7 +1184,10 @@ function createHandler(store, ctx, settingsStore) {
         data.tasks.push(task);
         return { created: true, task: summarize(task) };
       });
-      if (outcome.created) created.push(outcome.task);
+      if (outcome.created) {
+        created.push(outcome.task);
+        autoCollected.add(sessionId);
+      }
       else skipped.push({ sessionId, reason: outcome.reason });
     }
 
@@ -1219,15 +1258,22 @@ function createHandler(store, ctx, settingsStore) {
     if (isNew || !existing || agentPreset !== existing.agentPreset) {
       await assertAgentPresetAvailable(agentPreset);
     }
+    const hasPermissionPreset = Object.prototype.hasOwnProperty.call(input, 'permissionPreset');
+    const explicitPermissionPreset = typeof input.permissionPreset === 'string' && input.permissionPreset.trim()
+      ? cleanString(input.permissionPreset, 120).trim()
+      : null;
+    const permissionPreset = hasPermissionPreset
+      ? explicitPermissionPreset
+      : (isNew
+          ? (cleanString(settings.defaultPermissionPreset, 120).trim() || null)
+          : (existing?.permissionPreset ?? null));
     const fields = {
       title,
       description: cleanString(input.description, MAX_DESCRIPTION),
       workspaceId,
       model,
       agentPreset,
-      permissionPreset: typeof input.permissionPreset === 'string' && input.permissionPreset.trim()
-        ? cleanString(input.permissionPreset, 120).trim()
-        : null,
+      permissionPreset,
       due: validDue(input.due),
       priority: PRIORITIES.includes(input.priority) ? input.priority : 'normal',
       ...exec,
@@ -1284,11 +1330,20 @@ function createHandler(store, ctx, settingsStore) {
     let sessionId = null;
     try {
       await assertAgentPresetAvailable(task.agentPreset);
-      const created = await sessionController.create({
-        workspaceId: task.workspaceId,
-        ...(task.agentPreset ? { agentPreset: task.agentPreset } : {}),
-      });
+      // Any session created while this counter is raised belongs to this task;
+      // auto-collect must not add a second task for it.
+      ownCreating += 1;
+      let created;
+      try {
+        created = await sessionController.create({
+          workspaceId: task.workspaceId,
+          ...(task.agentPreset ? { agentPreset: task.agentPreset } : {}),
+        });
+      } finally {
+        ownCreating -= 1;
+      }
       sessionId = created.sessionId;
+      ownSessions.add(sessionId);
       const claimed = await store.mutate((data) => {
         const target = data.tasks.find((item) => item.id === id);
         if (!target) throw codeError('task-not-found', '任务不存在或已被删除');
@@ -1717,6 +1772,7 @@ function createHandler(store, ctx, settingsStore) {
         const input = isRecord(payload?.settings) ? payload.settings : payload;
         const candidate = normalizeSettings(input);
         await assertAgentPresetAvailable(candidate.defaultAgentPreset);
+        assertPermissionPresetAvailable(candidate.defaultPermissionPreset);
         const saved = await settingsStore.save(input);
         return { ok: true, value: { settings: saved } };
       }
@@ -1760,10 +1816,16 @@ function createHandler(store, ctx, settingsStore) {
 
   function onSessionEventHandler() {
     const relevant = new Set(['turn/start', 'turn/end', 'approval/asked', 'approval/decided', 'tool/call', 'tool/result']);
+    const mirrorRelevant = new Set([
+      'session/title', 'user/message', 'model/selection', 'request/header',
+      'permission/preset', 'sandbox/mode', 'approval/policy',
+    ]);
     return (session, event) => {
-      if (!event?.type || !relevant.has(event.type)) return;
+      if (!event?.type) return;
       const sessionId = session?.id;
       if (typeof sessionId !== 'string') return;
+      if (autoCollected.has(sessionId) && mirrorRelevant.has(event.type)) scheduleAutoSync(sessionId);
+      if (!relevant.has(event.type)) return;
       const state = ensureState(sessionId);
       ingestStateEvent(state, event);
       enqueueReconcile(sessionId);
@@ -1794,14 +1856,334 @@ function createHandler(store, ctx, settingsStore) {
     };
   }
 
+  /**
+   * Read the live session's title, model, permission and preset so an
+   * auto-collected task describes the real session instead of blank defaults.
+   */
+  function sessionMirrorFields(session, header) {
+    let values = {};
+    try {
+      const snapshot = ctx.get?.('sessionProjections')?.getProjections?.(session, ['title', 'modelSelection', 'permissions']);
+      if (isRecord(snapshot?.values)) values = snapshot.values;
+    } catch {
+      values = {};
+    }
+    const fields = mirrorFieldsFromValues(values);
+    let description = '';
+    try {
+      const input = ctx.get?.('sessionTitle')?.titleInputOf?.(session);
+      const text = input?.first?.text;
+      if (typeof text === 'string') description = cleanString(text, MAX_DESCRIPTION);
+    } catch {
+      description = '';
+    }
+    return {
+      ...fields,
+      description,
+      agentPreset: normalizeAgentPreset(header?.agentPreset),
+    };
+  }
+
+  function mirrorFieldsFromValues(values) {
+    const title = typeof values.title === 'string' ? cleanString(values.title, MAX_TITLE).trim() : '';
+    const selection = values.modelSelection?.next ?? values.modelSelection?.lastUsed ?? null;
+    const permission = typeof values.permissions?.currentValue === 'string' ? values.permissions.currentValue : '';
+    let permissionPreset = null;
+    if (permission) {
+      try {
+        const catalog = ctx.get?.('permissionPresets')?.catalog?.();
+        const options = Array.isArray(catalog?.defaultOptions) ? catalog.defaultOptions : catalog?.options;
+        if (Array.isArray(options) && options.some((option) => option?.value === permission)) {
+          permissionPreset = permission;
+        }
+      } catch {
+        permissionPreset = null;
+      }
+    }
+    return {
+      title,
+      description: '',
+      model: normalizeModel(selection),
+      agentPreset: null,
+      permissionPreset,
+    };
+  }
+
+  function userMessageText(content) {
+    if (!Array.isArray(content)) return '';
+    return content
+      .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('\n');
+  }
+
+  /**
+   * Mirror fields for a session that is not live (e.g. an auto-collected task
+   * from a previous DSH run). Uses the cold-safe projection and history reads.
+   */
+  async function coldSessionMirrorFields(sessionId) {
+    const controller = ctx.get?.('sessionController');
+    if (!controller?.projections) return null;
+    const signal = new AbortController().signal;
+    let baseline;
+    try {
+      baseline = await controller.projections({ sessionId }, signal);
+    } catch {
+      return null;
+    }
+    const values = isRecord(baseline?.values) ? baseline.values : {};
+    const fields = mirrorFieldsFromValues(values);
+    if (typeof controller.events !== 'function') return fields;
+    try {
+      let beforeSeq;
+      let first = null;
+      for (let page = 0; page < 20; page++) {
+        const result = await controller.events({
+          address: { kind: 'session', sessionId },
+          ...(beforeSeq === undefined ? {} : { beforeSeq }),
+          maxMessages: 200,
+        }, signal);
+        const records = Array.isArray(result?.records) ? result.records : [];
+        for (const record of records) {
+          const event = record?.event;
+          if (event?.type !== 'user/message' || event.data?.source?.kind !== 'user') continue;
+          if (typeof event.seq !== 'number') continue;
+          const text = userMessageText(event.data?.content);
+          if (text && (!first || event.seq < first.seq)) first = { seq: event.seq, text };
+        }
+        if (!result?.hasMore || records.length === 0) break;
+        const earliest = records[0]?.event?.seq;
+        if (typeof earliest !== 'number' || earliest === beforeSeq) break;
+        beforeSeq = earliest;
+      }
+      if (first) fields.description = cleanString(first.text, MAX_DESCRIPTION);
+    } catch {
+      // Description is best-effort; title/model/presets still apply.
+    }
+    return fields;
+  }
+
+  function sameModel(left, right) {
+    return Boolean(left) && Boolean(right)
+      && left.provider === right.provider
+      && left.model === right.model
+      && (left.reasoningEffort ?? '') === (right.reasoningEffort ?? '');
+  }
+
+  function mirrorPatch(task, fields) {
+    const patch = {};
+    if (fields.title && fields.title !== task.title) patch.title = fields.title;
+    // Description is filled once and never overwrites a user edit.
+    if (fields.description && !task.description) patch.description = fields.description;
+    if (fields.model && !sameModel(task.model, fields.model)) patch.model = fields.model;
+    if (fields.agentPreset && fields.agentPreset !== task.agentPreset) patch.agentPreset = fields.agentPreset;
+    if (fields.permissionPreset && fields.permissionPreset !== task.permissionPreset) {
+      patch.permissionPreset = fields.permissionPreset;
+    }
+    return patch;
+  }
+
+  function scheduleAutoSync(sessionId) {
+    if (disposed) return;
+    autoSyncPending.add(sessionId);
+    if (autoSyncTimer) return;
+    autoSyncTimer = setTimeout(() => {
+      autoSyncTimer = null;
+      const ids = [...autoSyncPending];
+      autoSyncPending.clear();
+      for (const id of ids) void syncAutoCollectedTask(id);
+    }, 0);
+  }
+
+  async function syncAutoCollectedTask(sessionId) {
+    if (disposed || !autoCollected.has(sessionId)) return;
+    const session = ctx.get?.('sessions')?.get?.(sessionId);
+    if (!session) return;
+    const tasks = await store.list();
+    const task = tasks.find((item) => item.sessionId === sessionId);
+    if (!task) {
+      autoCollected.delete(sessionId);
+      return;
+    }
+    // Once the user stops/completes the task it is theirs to edit, not a mirror.
+    if (task.status === 'todo' || task.status === 'done') {
+      autoCollected.delete(sessionId);
+      return;
+    }
+    const fields = sessionMirrorFields(session, session.header);
+    const patch = mirrorPatch(task, fields);
+    if (Object.keys(patch).length === 0) return;
+    try {
+      await store.mutate((data) => {
+        const target = data.tasks.find((item) => item.sessionId === sessionId);
+        if (!target || target.status === 'todo' || target.status === 'done') return;
+        Object.assign(target, patch, { updatedAt: nowIso() });
+      });
+    } catch (error) {
+      warn(`[dsh-tasks] auto-collect sync failed for session ${sessionId}: ${String(error)}`);
+    }
+  }
+
+  /**
+   * Session-linked tasks created before this version (or by session.import)
+   * start with blank fields. Fill them from the live session once on load and
+   * keep them in the mirror set so later title/model changes follow along.
+   */
+  async function adoptLinkedTasks() {
+    if (disposed) return;
+    let tasks;
+    try {
+      tasks = await store.list();
+    } catch {
+      return;
+    }
+    const sessions = ctx.get?.('sessions');
+    const patches = new Map();
+    for (const task of tasks) {
+      if (!task.importedSession || !task.sessionId) continue;
+      if (task.status === 'todo' || task.status === 'done') continue;
+      if (patches.has(task.sessionId)) continue;
+      const live = sessions?.get?.(task.sessionId);
+      const fields = live
+        ? sessionMirrorFields(live, live.header)
+        : await coldSessionMirrorFields(task.sessionId);
+      if (!fields) continue;
+      autoCollected.add(task.sessionId);
+      const patch = mirrorPatch(task, fields);
+      if (Object.keys(patch).length > 0) patches.set(task.sessionId, patch);
+    }
+    if (patches.size === 0) return;
+    try {
+      await store.mutate((data) => {
+        for (const task of data.tasks) {
+          const patch = task.sessionId ? patches.get(task.sessionId) : null;
+          if (!patch) continue;
+          if (task.status === 'todo' || task.status === 'done') continue;
+          Object.assign(task, patch, { updatedAt: nowIso() });
+        }
+      });
+    } catch (error) {
+      warn(`[dsh-tasks] linked task sync failed: ${String(error)}`);
+    }
+  }
+
+  /**
+   * Auto-collect a freshly created main session as a task in "doing" status.
+   * The setting is read when the session appears, so turning it on only
+   * affects sessions created afterwards.
+   */
+  async function autoCollectSession(session, header) {
+    if (disposed) return;
+    const sessionId = session?.id;
+    if (typeof sessionId !== 'string' || !sessionId) return;
+    if (ownSessions.has(sessionId)) return;
+    let settings;
+    try {
+      settings = await settingsStore.get();
+    } catch (error) {
+      warn(`[dsh-tasks] auto-collect could not read settings: ${String(error)}`);
+      return;
+    }
+    if (settings?.autoCollect !== true) return;
+    const existing = await store.list();
+    if (existing.some((task) => task.sessionId === sessionId)) return;
+    const workspaceRegistry = ctx.get?.('workspaceRegistry');
+    if (!workspaceRegistry) return;
+    const cwd = typeof header?.cwd === 'string' && header.cwd ? header.cwd : null;
+    let workspace = null;
+    try {
+      workspace = await sessionWorkspace(workspaceRegistry, cwd);
+    } catch (error) {
+      warn(`[dsh-tasks] auto-collect could not resolve workspace for session ${sessionId}: ${String(error)}`);
+      return;
+    }
+    if (!workspace) {
+      warn(`[dsh-tasks] auto-collect skipped session ${sessionId}: workspace not found`);
+      return;
+    }
+    const now = nowIso();
+    const errorFields = validErrorFields({}, null, settings, true);
+    const mirror = sessionMirrorFields(session, header);
+    const fields = {
+      title: mirror.title || '未命名会话',
+      description: mirror.description,
+      workspaceId: workspace.id,
+      model: mirror.model,
+      agentPreset: mirror.agentPreset,
+      permissionPreset: mirror.permissionPreset,
+      status: 'doing',
+      due: null,
+      priority: 'normal',
+      executionMode: 'manual',
+      ...errorFields,
+      blockReason: null,
+      blockedDetail: null,
+      blockedAt: null,
+      autoReplyAt: null,
+      files: [],
+      sessionId,
+      importedSession: true,
+      lastError: null,
+      startedAt: now,
+      awaitingAt: null,
+      confirmedAt: null,
+      completedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    try {
+      let created = false;
+      await store.mutate((data) => {
+        if (data.tasks.some((task) => task.sessionId === sessionId)) return;
+        data.tasks.push(normalizeTask(fields));
+        created = true;
+      });
+      if (created) {
+        autoCollected.add(sessionId);
+        scheduleAutoSync(sessionId);
+      }
+    } catch (error) {
+      warn(`[dsh-tasks] auto-collect failed for session ${sessionId}: ${String(error)}`);
+    }
+  }
+
+  function onSessionCreatedHandler() {
+    return (session) => {
+      const sessionId = session?.id;
+      if (typeof sessionId !== 'string' || !sessionId) return;
+      if (ownCreating > 0) {
+        ownSessions.add(sessionId);
+        return;
+      }
+      const header = session?.header;
+      if (!isRecord(header)) return;
+      // Subagent and side conversations are not main sessions.
+      if (header.origin === 'subagent' || header.origin === 'side') return;
+      // Resuming a stored session also emits session/created; only a session
+      // with no events yet is a newly created one.
+      if (typeof session.seq === 'number' && session.seq > 0) return;
+      setTimeout(() => {
+        if (disposed) return;
+        void autoCollectSession(session, header);
+      }, 0);
+    };
+  }
+
   function dispose() {
     disposed = true;
     states.clear();
     reconciling.clear();
     reconcilePending.clear();
+    ownSessions.clear();
+    autoCollected.clear();
+    autoSyncPending.clear();
+    if (autoSyncTimer) {
+      clearTimeout(autoSyncTimer);
+      autoSyncTimer = null;
+    }
   }
 
-  return { handle, onSessionEventHandler, onUserQuestionRequest, tick, dispose };
+  return { handle, onSessionEventHandler, onSessionCreatedHandler, onUserQuestionRequest, adoptLinkedTasks, tick, dispose };
 }
 
 /* ------------------------------------------------------------------- boot */
@@ -1816,7 +2198,7 @@ export function apply(ctx) {
   // turn/end event, so return it to "todo" with a note when the plugin loads.
   // Tasks whose live Agent survived (e.g. the plugin was reloaded in-place)
   // are left alone so their turn/end still completes them.
-  store.mutate((data) => {
+  const recovery = store.mutate((data) => {
     const agents = ctx.get?.('agents');
     const now = nowIso();
     for (const task of data.tasks) {
@@ -1854,6 +2236,7 @@ export function apply(ctx) {
   }).catch((error) => warn(`[dsh-tasks] recover interrupted tasks failed: ${String(error)}`));
 
   const handler = createHandler(store, ctx, settingsStore);
+  recovery.then(() => handler.adoptLinkedTasks()).catch(() => {});
 
   if (typeof ctx?.effect === 'function') {
     ctx.effect(() => {
@@ -1882,5 +2265,6 @@ export function apply(ctx) {
   }
 
   ctx.on('session/event', handler.onSessionEventHandler());
+  ctx.on('session/created', handler.onSessionCreatedHandler());
   ctx.on('user-questions/request', handler.onUserQuestionRequest(), { prepend: true });
 }

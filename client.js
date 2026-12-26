@@ -232,6 +232,8 @@
       'settings.modelNone': '不指定（跟随 DSH 当前默认）',
       'settings.mode': '默认模式',
       'settings.modeNone': '不指定（默认标准模式）',
+      'settings.permission': '默认授权',
+      'settings.permissionNone': '不指定（跟随 DSH 当前默认）',
       'settings.reasoning': '默认思考强度',
       'settings.reasoningNone': '不指定（跟随模型默认）',
       'settings.errorHandling': '默认错误处理方式',
@@ -240,6 +242,10 @@
       'settings.view': '默认视图',
       'settings.view.list': '列表',
       'settings.view.board': '看板',
+      'settings.autoCollect': '自动收录新会话',
+      'settings.autoCollectHint': '开启后，DSH 主会话创建时会自动添加一条进行中的任务（不含子 Agent 会话）。',
+      'settings.autoCollectOn': '已开启',
+      'settings.autoCollectOff': '已关闭',
       'settings.saved': '设置已保存',
       'settings.saveFailed': '设置保存失败：{message}',
       'settings.loadFailed': '设置加载失败：{message}',
@@ -420,6 +426,8 @@
       'settings.modelNone': 'None (follow the current DSH default)',
       'settings.mode': 'Default mode',
       'settings.modeNone': 'Unspecified (default: Standard mode)',
+      'settings.permission': 'Default permission',
+      'settings.permissionNone': 'None (follow the current DSH default)',
       'settings.reasoning': 'Default reasoning effort',
       'settings.reasoningNone': 'None (follow the model default)',
       'settings.errorHandling': 'Default error handling',
@@ -428,6 +436,10 @@
       'settings.view': 'Default view',
       'settings.view.list': 'List',
       'settings.view.board': 'Board',
+      'settings.autoCollect': 'Auto-collect new conversations',
+      'settings.autoCollectHint': 'When on, creating a main DSH conversation automatically adds a task in progress (subagent conversations are excluded).',
+      'settings.autoCollectOn': 'On',
+      'settings.autoCollectOff': 'Off',
       'settings.saved': 'Settings saved',
       'settings.saveFailed': 'Could not save settings: {message}',
       'settings.loadFailed': 'Could not load settings: {message}',
@@ -526,6 +538,15 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
 .dt-field{display:flex;flex-direction:column;gap:5px;min-width:0}
 .dt-field-label{font-size:12px;color:var(--dsw-alias-label-secondary,#555);font-weight:500}
 .dt-field-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,#8b8fa3);line-height:1.45;word-break:break-all}
+.dt-switch{position:relative;display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:inherit;user-select:none}
+.dt-switch input{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+.dt-switch-track{position:relative;width:34px;height:20px;border-radius:10px;background:var(--dsw-alias-border-l2,#d5d8e0);transition:background .15s;flex:0 0 34px}
+.dt-switch-track::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+.dt-switch input:checked+.dt-switch-track{background:var(--dsw-alias-brand-primary,#2f6bff)}
+.dt-switch input:checked+.dt-switch-track::after{transform:translateX(14px)}
+.dt-switch input:focus-visible+.dt-switch-track{outline:2px solid var(--dsw-alias-brand-primary,#2f6bff);outline-offset:2px}
+.dt-switch input:disabled+.dt-switch-track{opacity:.6}
+.dt-switch input:disabled~.dt-switch-text{opacity:.6}
 .dt-field-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:start}
 .dt-input,.dt-select,.dt-textarea{width:100%;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2,#e0e2ea);background:var(--dsw-alias-bg-layer-1,#fff);color:inherit;border-radius:8px;padding:7px 9px;font:inherit;font-size:12px;outline:none}
 .dt-input:focus,.dt-select:focus,.dt-textarea:focus{border-color:var(--dsw-alias-brand-primary,#2f6bff)}
@@ -857,10 +878,12 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         defaultModel: null,
         defaultReasoningEffort: '',
         defaultAgentPreset: '',
+        defaultPermissionPreset: '',
         defaultErrorHandling: 'manual',
         defaultErrorDelaySec: 60,
         defaultErrorCron: '',
         defaultView: 'list',
+        autoCollect: false,
       };
     }
 
@@ -1137,7 +1160,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         modelKey: encodeModel(defaults.defaultModel),
         reasoningEffort: defaults.defaultReasoningEffort ?? '',
         agentPreset: defaults.defaultAgentPreset ?? '',
-        permissionPreset: '',
+        permissionPreset: defaults.defaultPermissionPreset ?? '',
         due: '',
         priority: 'normal',
         executionMode: 'manual',
@@ -1227,6 +1250,7 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
           modelKey: encodeModel(settings.defaultModel),
           reasoningEffort: settings.defaultReasoningEffort ?? '',
           agentPreset: settings.defaultAgentPreset ?? '',
+          permissionPreset: settings.defaultPermissionPreset ?? '',
           errorHandling: ERROR_HANDLING.includes(settings.defaultErrorHandling) ? settings.defaultErrorHandling : 'manual',
           errorDelaySec: String(settings.defaultErrorDelaySec ?? 60),
           errorCron: settings.defaultErrorCron ?? '',
@@ -1765,10 +1789,12 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
         modelKey: encodeModel(defaults.defaultModel),
         reasoningEffort: defaults.defaultReasoningEffort ?? '',
         agentPreset: defaults.defaultAgentPreset ?? '',
+        permissionPreset: defaults.defaultPermissionPreset ?? '',
         errorHandling: ERROR_HANDLING.includes(defaults.defaultErrorHandling) ? defaults.defaultErrorHandling : 'manual',
         errorDelaySec: String(defaults.defaultErrorDelaySec ?? 60),
         errorCron: defaults.defaultErrorCron ?? '',
         view: VIEW_MODES.includes(defaults.defaultView) ? defaults.defaultView : 'list',
+        autoCollect: defaults.autoCollect === true,
       }));
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState(null);
@@ -1816,6 +1842,8 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
       const selectedPreset = presets.find((item) => item.id === form.agentPreset) ?? null;
       const presetKnown = !form.agentPreset || Boolean(selectedPreset);
       const presetDescription = selectedPreset ? presetText(selectedPreset, t).description : '';
+      const permissionOptions = context?.permissions?.defaultOptions ?? context?.permissions?.options ?? [];
+      const permissionKnown = !form.permissionPreset || permissionOptions.some((option) => option.value === form.permissionPreset);
 
       const save = async () => {
         if (busy) return;
@@ -1839,12 +1867,14 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
               defaultModel: model ? { provider: model.provider, model: model.model } : null,
               defaultReasoningEffort: model ? (form.reasoningEffort ?? '') : '',
               defaultAgentPreset: form.agentPreset || '',
+              defaultPermissionPreset: form.permissionPreset || '',
               defaultErrorHandling: form.errorHandling,
               defaultErrorDelaySec: Number.isFinite(parsedDelay)
                 ? Math.min(86400, Math.max(1, parsedDelay))
                 : 60,
               defaultErrorCron: String(form.errorCron ?? '').trim(),
               defaultView: form.view,
+              autoCollect: form.autoCollect === true,
             },
           });
           onSaved(value.settings);
@@ -1870,19 +1900,6 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
                 key: model.id,
                 value: encodeModel({ provider: group.id, model: model.id }),
               }, model.name ?? model.id)))))),
-        h(Field, { label: t('settings.mode'), hint: presetDescription },
-          h('select', {
-            className: 'dt-select',
-            value: form.agentPreset,
-            disabled: busy,
-            onChange: (event) => update({ agentPreset: event.target.value }),
-          },
-            h('option', { value: '' }, t('settings.modeNone')),
-            presets.map((preset) => {
-              const text = presetText(preset, t);
-              return h('option', { key: preset.id, value: preset.id, title: text.description }, text.name);
-            }),
-            !presetKnown ? h('option', { value: form.agentPreset }, t('mode.unavailable', { value: form.agentPreset })) : null)),
         efforts.length
           ? h(Field, { label: t('settings.reasoning') },
             h('select', {
@@ -1901,6 +1918,33 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
               value: '',
               disabled: true,
             }, h('option', { value: '' }, t('settings.reasoningNone')))),
+        h(Field, { label: t('settings.mode'), hint: presetDescription },
+          h('select', {
+            className: 'dt-select',
+            value: form.agentPreset,
+            disabled: busy,
+            onChange: (event) => update({ agentPreset: event.target.value }),
+          },
+            h('option', { value: '' }, t('settings.modeNone')),
+            presets.map((preset) => {
+              const text = presetText(preset, t);
+              return h('option', { key: preset.id, value: preset.id, title: text.description }, text.name);
+            }),
+            !presetKnown ? h('option', { value: form.agentPreset }, t('mode.unavailable', { value: form.agentPreset })) : null)),
+        h(Field, { label: t('settings.permission') },
+          h('select', {
+            className: 'dt-select',
+            value: form.permissionPreset,
+            disabled: busy,
+            onChange: (event) => update({ permissionPreset: event.target.value }),
+          },
+            h('option', { value: '' }, t('settings.permissionNone')),
+            permissionOptions.map((option) => h('option', {
+              key: option.value,
+              value: option.value,
+              title: option.description ?? '',
+            }, permissionLabel(option.value, option.name ?? option.value, t))),
+            !permissionKnown ? h('option', { value: form.permissionPreset }, t('unavailableValue', { value: form.permissionPreset })) : null)),
         h(Field, { label: t('settings.errorHandling') },
           h('select', {
             className: 'dt-select',
@@ -1947,7 +1991,20 @@ body[data-ds-dark-theme] .dt-root{color-scheme:dark}
             value: form.view,
             disabled: busy,
             onChange: (event) => update({ view: event.target.value }),
-          }, VIEW_MODES.map((mode) => h('option', { key: mode, value: mode }, t(`settings.view.${mode}`))))));
+          }, VIEW_MODES.map((mode) => h('option', { key: mode, value: mode }, t(`settings.view.${mode}`))))),
+        h('div', { className: 'dt-field' },
+          h('span', { className: 'dt-field-label' }, t('settings.autoCollect')),
+          h('label', { className: 'dt-switch' },
+            h('input', {
+              type: 'checkbox',
+              checked: form.autoCollect,
+              disabled: busy,
+              onChange: (event) => update({ autoCollect: event.target.checked }),
+            }),
+            h('span', { className: 'dt-switch-track', 'aria-hidden': 'true' }),
+            h('span', { className: 'dt-switch-text' },
+              form.autoCollect ? t('settings.autoCollectOn') : t('settings.autoCollectOff'))),
+          h('span', { className: 'dt-field-hint' }, t('settings.autoCollectHint'))));
 
       return h('div', {
         className: 'dt-modal-mask',

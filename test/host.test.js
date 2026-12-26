@@ -185,3 +185,64 @@ test('task.save stores standard when agent preset is unspecified', async () => {
   });
   assert.equal(result.task.agentPreset, 'standard');
 });
+
+test('settings.get defaults permission preset to follow the DSH default', async () => {
+  const rpc = createRpcContext();
+  const result = await rpc.call('settings.get');
+  assert.equal(result.settings.defaultPermissionPreset, '');
+});
+
+test('settings.save stores a default permission that new tasks inherit', async () => {
+  const rpc = createRpcContext({
+    agentPresets: {
+      async list() {
+        return { presets: [{ id: 'standard', name: '标准' }] };
+      },
+    },
+    permissionPresets: {
+      catalog() {
+        return {
+          options: [
+            { value: 'workspace-write', name: '工作区内修改' },
+            { value: 'danger-full-access', name: '完全权限' },
+          ],
+          defaultOptions: [
+            { value: 'workspace-write', name: '工作区内修改' },
+            { value: 'danger-full-access', name: '完全权限' },
+          ],
+          defaultPreset: 'danger-full-access',
+        };
+      },
+    },
+    workspaceRegistry: {
+      get() { return { id: 'ws1' }; },
+    },
+  });
+  const saved = await rpc.call('settings.save', { settings: { defaultPermissionPreset: 'workspace-write' } });
+  assert.equal(saved.settings.defaultPermissionPreset, 'workspace-write');
+  const inherited = await rpc.call('task.save', {
+    task: { title: 'inherits permission', description: '', workspaceId: 'ws1' },
+  });
+  assert.equal(inherited.task.permissionPreset, 'workspace-write');
+  const explicit = await rpc.call('task.save', {
+    task: { title: 'follows DSH default', description: '', workspaceId: 'ws1', permissionPreset: '' },
+  });
+  assert.equal(explicit.task.permissionPreset, null);
+});
+
+test('settings.save rejects an unavailable default permission preset', async () => {
+  const rpc = createRpcContext({
+    permissionPresets: {
+      catalog() {
+        return {
+          options: [{ value: 'workspace-write', name: '工作区内修改' }],
+          defaultOptions: [{ value: 'workspace-write', name: '工作区内修改' }],
+          defaultPreset: 'workspace-write',
+        };
+      },
+    },
+  });
+  const result = await rpc.call('settings.save', { settings: { defaultPermissionPreset: 'not-a-preset' } });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'permission-unavailable');
+});
